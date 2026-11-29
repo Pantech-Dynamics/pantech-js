@@ -7758,7 +7758,7 @@ export interface components {
         | "go1.25"
         | "ruby3.3"
         | "php8.4";
-      /** @description What to call. Node.js, Bun, Ruby and PHP: `file.export` (default `index.handler`; Ruby `handler.handler`). Python: `module.function` (default `main.handler`). Go: `main.Name`, an exported function of package main (default `main.Handler`). */
+      /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
       handler?: string;
       /**
        * @description Memory per instance, in MiB. Left out, 128.
@@ -7792,7 +7792,7 @@ export interface components {
         | "go1.25"
         | "ruby3.3"
         | "php8.4";
-      /** @description What to call. Node.js, Bun, Ruby and PHP: `file.export` (default `index.handler`; Ruby `handler.handler`). Python: `module.function` (default `main.handler`). Go: `main.Name`, an exported function of package main (default `main.Handler`). */
+      /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
       handler?: string;
       /**
        * @description Memory per instance, in MiB. Left out, 128.
