@@ -7745,11 +7745,20 @@ export interface components {
     /** @description A deploy of one inline file. */
     DeployFunctionRequest: {
       /**
-       * @description The language runtime.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
-      runtime: "nodejs22" | "python3.13";
-      /** @description What to call: `file.export` for Node.js (default `index.handler`) or `module.function` for Python (default `main.handler`). */
+      runtime:
+        | "nodejs22"
+        | "nodejs24"
+        | "python3.12"
+        | "python3.13"
+        | "python3.14"
+        | "bun1.3"
+        | "go1.25"
+        | "ruby3.3"
+        | "php8.4";
+      /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
       handler?: string;
       /**
        * @description Memory per instance, in MiB. Left out, 128.
@@ -7770,11 +7779,20 @@ export interface components {
     };
     DeployFunctionSettings: {
       /**
-       * @description The language runtime.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
-      runtime: "nodejs22" | "python3.13";
-      /** @description What to call: `file.export` for Node.js (default `index.handler`) or `module.function` for Python (default `main.handler`). */
+      runtime:
+        | "nodejs22"
+        | "nodejs24"
+        | "python3.12"
+        | "python3.13"
+        | "python3.14"
+        | "bun1.3"
+        | "go1.25"
+        | "ruby3.3"
+        | "php8.4";
+      /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
       handler?: string;
       /**
        * @description Memory per instance, in MiB. Left out, 128.
@@ -8183,10 +8201,19 @@ export interface components {
       /** @description 1 for the first deploy, then 2, 3, … */
       number: number;
       /**
-       * @description The language runtime.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
-      runtime: "nodejs22" | "python3.13";
+      runtime:
+        | "nodejs22"
+        | "nodejs24"
+        | "python3.12"
+        | "python3.13"
+        | "python3.14"
+        | "bun1.3"
+        | "go1.25"
+        | "ruby3.3"
+        | "php8.4";
       /** @description What is called on each request. */
       handler: string;
       /** @description Memory per instance, in MiB. */
@@ -20984,8 +21011,8 @@ export interface operations {
       };
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
-       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22` or `python3.13`.
-       *     `handler` `INVALID`: use `file.export` for Node.js or `module.function` for Python.
+       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3`, `go1.25`, `ruby3.3` or `php8.4`.
+       *     `handler` `INVALID`: use `file.export` for Node.js, Bun, Ruby and PHP, `module.function` for Python, or `main.Name` for Go.
        *     `memory_mib` `INVALID`: use 128, 256, 512, 1024 or 2048.
        *     `timeout_seconds` `INVALID`: use 1 to 900.
        *     `environment` `INVALID`: names are letters, digits and underscores, not starting `PANTECH_`, with at most 4 KiB in all.
