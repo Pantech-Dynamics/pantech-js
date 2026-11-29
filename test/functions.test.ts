@@ -121,4 +121,39 @@ describe("functions", () => {
     expect(calls[1]?.body).toEqual({ state: "paused" });
     expect(calls[2]?.url.search).toBe("?period=1h");
   });
+
+  it("hands an event over asynchronously with its options, and reads it back", async () => {
+    const queued = {
+      id: "fna_1",
+      function_id: "fn_1",
+      status: "queued",
+      attempts: 0,
+      max_retries: 0,
+      max_event_age_seconds: 600,
+      last_outcome: null,
+      last_request_id: null,
+      created_at: "2026-11-29T09:00:00Z",
+      next_attempt_at: "2026-11-29T09:00:00Z",
+      finished_at: null,
+    };
+    const { client, calls } = mockClient((_, i) =>
+      i === 0 ? json(202, queued) : i === 1 ? json(200, queued) : json(200, { data: [queued], next_cursor: null }),
+    );
+    const a = await client.functions.asyncInvocations.create(
+      "fn_1",
+      { order: 42 },
+      { max_retries: 0, max_event_age_seconds: 600 },
+    );
+    expect(a.status).toBe("queued");
+    expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("POST /public/v1/functions/fn_1/async-invocations");
+    expect(calls[0]?.url.searchParams.get("max_retries")).toBe("0");
+    expect(calls[0]?.url.searchParams.get("max_event_age_seconds")).toBe("600");
+    expect(calls[0]?.body).toEqual({ order: 42 });
+    expect(calls[0]?.headers.get("idempotency-key")).toBeTruthy();
+    await client.functions.asyncInvocations.get("fn_1", "fna_1");
+    expect(calls[1]?.url.pathname).toBe("/public/v1/functions/fn_1/async-invocations/fna_1");
+    const page = await client.functions.asyncInvocations.list("fn_1", { status: "failed" });
+    expect(page.data).toHaveLength(1);
+    expect(calls[2]?.url.searchParams.get("status")).toBe("failed");
+  });
 });

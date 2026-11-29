@@ -347,6 +347,8 @@ await client.functions.deploy(fn.id, {
 // await client.functions.deployZip(fn.id, { runtime: "go1.25" }, await readFile("fn.zip"));
 
 const result = await client.functions.invoke(fn.id, { query: { name: "Ada" } });
+// Or hand it work to run later, retried if the handler fails:
+const queued = await client.functions.asyncInvocations.create(fn.id, { order_id: 42 });
 for await (const call of client.functions.invocations.listAll(fn.id, { outcome: "error" })) {
   console.log(call.request_id, call.status);
 }

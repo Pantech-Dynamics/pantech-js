@@ -25,6 +25,8 @@ export class Functions extends APIResource {
   readonly metrics: FunctionMetricsResource = new FunctionMetricsResource(this._client);
   /** Cron and rate schedules that call a function. */
   readonly schedules: FunctionSchedules = new FunctionSchedules(this._client);
+  /** Events handed to a function to run later, with retries. */
+  readonly asyncInvocations: FunctionAsyncInvocations = new FunctionAsyncInvocations(this._client);
 
   list(options?: RequestOptions): Promise<R<"listFunctions">> {
     return this._get("/functions", undefined, options);
@@ -88,6 +90,57 @@ export class Functions extends APIResource {
    */
   invoke(functionId: string, event: unknown, options?: RequestOptions): Promise<R<"invokeFunction">> {
     return this._post(path`/functions/${functionId}/invocations`, event ?? null, options, { noRetry: true });
+  }
+}
+
+/** An async invoke's options: retries (0 to 2, default 2) and maximum age (60 to 21600 seconds, default 6 hours). */
+export interface InvokeAsyncParams {
+  max_retries?: number;
+  max_event_age_seconds?: number;
+}
+
+export class FunctionAsyncInvocations extends APIResource {
+  /**
+   * Hands the function `event` (any JSON value, at most 256 KiB) and returns at
+   * once with the queued invocation; the function runs it shortly. A failed
+   * handler is retried after 1 and 2 minutes; a failure for good, or an expiry,
+   * is the `function.async_invocation_failed` webhook event. Retried with the
+   * same Idempotency-Key, so a retry returns the same invocation.
+   */
+  create(
+    functionId: string,
+    event: unknown,
+    params: InvokeAsyncParams = {},
+    options?: RequestOptions,
+  ): Promise<R<"invokeFunctionAsync">> {
+    return this._request(
+      "POST",
+      path`/functions/${functionId}/async-invocations`,
+      { query: params, body: event ?? null },
+      options,
+    );
+  }
+
+  /** One async invocation: status, attempts and the last attempt's outcome. */
+  get(functionId: string, invocationId: string, options?: RequestOptions): Promise<R<"getFunctionAsyncInvocation">> {
+    return this._get(path`/functions/${functionId}/async-invocations/${invocationId}`, undefined, options);
+  }
+
+  /** Async invocations, newest first, filtered by `status`. Finished ones are kept 7 days. */
+  list(
+    functionId: string,
+    params: L<"listFunctionAsyncInvocations"> = {},
+    options?: RequestOptions,
+  ): Promise<R<"listFunctionAsyncInvocations">> {
+    return this._get(path`/functions/${functionId}/async-invocations`, params, options);
+  }
+
+  listAll(
+    functionId: string,
+    params: LA<"listFunctionAsyncInvocations"> = {},
+    options?: RequestOptions,
+  ): AsyncGenerator<I<"listFunctionAsyncInvocations">> {
+    return this._listAll(path`/functions/${functionId}/async-invocations`, params, options);
   }
 }
 
