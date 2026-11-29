@@ -326,6 +326,35 @@ console.log(sim.allowed, sim.decision); // false "explicit_deny"
 member, `iam.settings` the organization's `member_baseline`, and `iam.MANAGED_POLICY_IDS`
 Pantech's ready-made policies. See `examples/access-policies.ts`.
 
+## Serverless functions
+
+`client.functions` runs your code on each request to its own URL, on a schedule, or when invoked.
+
+```ts
+const fn = await client.functions.create({ name: "hello", zone_id: "af-abj-1", auth: "public" });
+await client.functions.deploy(fn.id, {
+  runtime: "nodejs22",
+  environment: [{ name: "TOKEN", value: process.env.TOKEN ?? "", secret: true }],
+  source: {
+    filename: "index.mjs",
+    content: `export async function handler(event) {
+  return { status: 200, body: "hello " + (event.query.name ?? "world") };
+}`,
+  },
+});
+// Or a zip of a folder, with its package.json dependencies installed at build:
+// await client.functions.deployZip(fn.id, { runtime: "nodejs22" }, await readFile("fn.zip"));
+
+const result = await client.functions.invoke(fn.id, { query: { name: "Ada" } });
+for await (const call of client.functions.invocations.listAll(fn.id, { outcome: "error" })) {
+  console.log(call.request_id, call.status);
+}
+await client.functions.schedules.create(fn.id, { expression: "0 6 * * *", time_zone: "Africa/Lagos" });
+```
+
+Once `versions.list` shows the version `ready`, `fn.url` answers. See the
+[guide](https://docs.pantechdynamics.com/compute/serverless-functions).
+
 ## Container registry
 
 `client.registry` manages your private registry at `registry.pantechdynamics.com`: one namespace per

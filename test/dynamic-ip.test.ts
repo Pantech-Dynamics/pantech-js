@@ -23,6 +23,8 @@ const sampleDynamicIp = (extra: Partial<DynamicIp> = {}): DynamicIp => ({
   schedule: "weekly",
   connections: "keep",
   on_demand: false,
+  fallback_policy: "static",
+  paused: false,
   state: "active",
   current_address: "198.51.100.42",
   next_rotation_at: "2026-12-01T12:00:00Z",
