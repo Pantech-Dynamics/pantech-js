@@ -6,6 +6,12 @@ until then.
 
 ## Unreleased
 
+## 0.10.0 (2026-11-29)
+
+- Serverless functions, async invoke: `functions.asyncInvocations.create(functionId, event, { max_retries,
+  max_event_age_seconds })` hands a function an event to run later, retried with the same Idempotency-Key;
+  `get`, `list` and `listAll` read invocations back.
+
 ## 0.9.0 (2026-11-29)
 
 - Serverless functions: the `runtime` of a deploy is typed with every runtime: `nodejs22`,

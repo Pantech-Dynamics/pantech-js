@@ -2411,6 +2411,60 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/functions/{function_id}/async-invocations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a function's async invocations
+     * @description The function's async invocations, newest first: those waiting, and those finished in the last 7 days. Filter by `status`.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listFunctionAsyncInvocations"];
+    put?: never;
+    /**
+     * Invoke a function asynchronously
+     * @description Accepts the request body as an event and answers `202` at once; the function runs it shortly after. If the handler fails (it throws, crashes or times out), it is tried again after one minute, then after two (`max_retries`, default 2). A call that cannot reach the handler (the function is at its concurrency limit, busy, or not serving yet) waits 30 seconds and tries again without using a retry. An invocation not finished within `max_event_age_seconds` (default 6 hours) expires.
+     *
+     *     When an invocation fails on every attempt, or expires, the organization's webhooks subscribed to `function.async_invocation_failed` receive an event naming it, so your own endpoint can act on it. Read an invocation's status at `GET /public/v1/functions/{function_id}/async-invocations/{invocation_id}`; each attempt is also an invocation in the function's logs, under the attempt's `last_request_id`.
+     *
+     *     The body is any JSON value up to 256 KiB; an empty body is the event `{}`. Each attempt is billed like any call. Send an `Idempotency-Key`: a retried request with the same key returns the same invocation instead of queuing it again. A function holds at most 10,000 invocations waiting.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["invokeFunctionAsync"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/async-invocations/{invocation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get an async invocation
+     * @description One async invocation: its status, how many attempts reached the handler, the last attempt's outcome and request id (whose printed lines are in the function's logs), and when it runs next or finished. Finished invocations are kept for 7 days.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getFunctionAsyncInvocation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/functions/{function_id}/metrics": {
     parameters: {
       query?: never;
@@ -8102,6 +8156,53 @@ export interface components {
     };
     FunctionKeyList: {
       data: components["schemas"]["FunctionKey"][];
+    };
+    /** @description An event accepted for a later run of the function. */
+    FunctionAsyncInvocation: {
+      /** @description The invocation's id (fna_…). */
+      id: string;
+      function_id: string;
+      /**
+       * @description `queued` until it succeeds, fails on every attempt it was allowed, or reaches its maximum age.
+       * @enum {string}
+       */
+      status: "queued" | "succeeded" | "failed" | "expired";
+      /** @description How many attempts reached the handler. */
+      attempts: number;
+      max_retries: number;
+      max_event_age_seconds: number;
+      /**
+       * @description The last attempt's outcome: the handler's (`ok`, `error`, `timeout`, `crashed`), or why the call did not reach it.
+       * @enum {string|null}
+       */
+      last_outcome:
+        | "ok"
+        | "error"
+        | "timeout"
+        | "crashed"
+        | "not_serving"
+        | "suspended"
+        | "throttled"
+        | "busy"
+        | "failed"
+        | "function_deleted"
+        | null;
+      /** @description The last attempt's request id, as in the function's logs. */
+      last_request_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When it is tried next; null once finished.
+       */
+      next_attempt_at: string | null;
+      /** Format: date-time */
+      finished_at: string | null;
+    };
+    FunctionAsyncInvocationList: {
+      data: components["schemas"]["FunctionAsyncInvocation"][];
+      /** @description Pass as `cursor` for the next page; null on the last. */
+      next_cursor: string | null;
     };
     /** @description A timetable the function is called on. */
     FunctionSchedule: {
@@ -21518,6 +21619,261 @@ export interface operations {
        *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
        */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listFunctionAsyncInvocations: {
+    parameters: {
+      query?: {
+        /** @description Only invocations in this status. */
+        status?: "queued" | "succeeded" | "failed" | "expired";
+        /** @description At most this many, 1 to 100. Default 50. */
+        limit?: number;
+        /** @description The previous page's `next_cursor`, to get the next page. Leave out for the first page; keep the other parameters the same. */
+        cursor?: components["parameters"]["Cursor"];
+      };
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of async invocations. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionAsyncInvocationList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Reading needs the `functions:Read` permission.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `status` `INVALID`: use queued, succeeded, failed or expired.
+       *     `limit` `OUT_OF_RANGE`: use 1 to 100.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  invokeFunctionAsync: {
+    parameters: {
+      query?: {
+        /** @description How often a failed handler is tried again, 0 to 2. Default 2. */
+        max_retries?: number;
+        /** @description How long the invocation may wait for a successful run, 60 to 21600 seconds. Default 21600 (6 hours). */
+        max_event_age_seconds?: number;
+      };
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The event, any JSON value up to 256 KiB. */
+    requestBody?: {
+      content: {
+        "application/json": unknown;
+      };
+    };
+    responses: {
+      /** @description Accepted; the function runs it shortly. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          /** @description Where to read the invocation. */
+          Location?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionAsyncInvocation"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Invoking needs the `functions:Invoke` permission, which owners, admins and developers have.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_DELETED`: the function has been deleted. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_ASYNC_EVENT_TOO_LARGE`: the event is over 256 KiB. Send a larger payload by direct invoke, or store it and send its address. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `event` `INVALID`: send a JSON value as the body.
+       *     `max_retries` `OUT_OF_RANGE`: use 0, 1 or 2.
+       *     `max_event_age_seconds` `OUT_OF_RANGE`: use 60 to 21600.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_ASYNC_BACKLOG_FULL`: the function already has 10,000 invocations waiting. Retry once some have run.
+       *     `RATE_LIMITED`: too many requests. Wait for `Retry-After` and retry.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_ASYNC_UNAVAILABLE`: async invoke is not available right now. Retry shortly. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getFunctionAsyncInvocation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+        /** @description The invocation's id (fna_…). */
+        invocation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invocation. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionAsyncInvocation"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Reading needs the `functions:Read` permission.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `NOT_FOUND`: no function with this id exists in your organization.
+       *     `FUNCTION_ASYNC_INVOCATION_NOT_FOUND`: no async invocation with this id is kept for the function. Finished ones are kept for 7 days.
+       */
+      404: {
         headers: {
           [name: string]: unknown;
         };
