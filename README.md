@@ -333,7 +333,7 @@ Pantech's ready-made policies. See `examples/access-policies.ts`.
 ```ts
 const fn = await client.functions.create({ name: "hello", zone_id: "af-abj-1", auth: "public" });
 await client.functions.deploy(fn.id, {
-  runtime: "nodejs22",
+  runtime: "nodejs24",
   environment: [{ name: "TOKEN", value: process.env.TOKEN ?? "", secret: true }],
   source: {
     filename: "index.mjs",
@@ -342,8 +342,9 @@ await client.functions.deploy(fn.id, {
 }`,
   },
 });
-// Or a zip of a folder, with its package.json dependencies installed at build:
-// await client.functions.deployZip(fn.id, { runtime: "nodejs22" }, await readFile("fn.zip"));
+// Or a zip of a folder, with its dependencies installed at build (package.json,
+// requirements.txt, go.mod, Gemfile or composer.json):
+// await client.functions.deployZip(fn.id, { runtime: "go1.25" }, await readFile("fn.zip"));
 
 const result = await client.functions.invoke(fn.id, { query: { name: "Ada" } });
 for await (const call of client.functions.invocations.listAll(fn.id, { outcome: "error" })) {
@@ -351,6 +352,9 @@ for await (const call of client.functions.invocations.listAll(fn.id, { outcome: 
 }
 await client.functions.schedules.create(fn.id, { expression: "0 6 * * *", time_zone: "Africa/Lagos" });
 ```
+
+Runtimes: `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3` (TypeScript and
+JavaScript), `go1.25`, `ruby3.3` and `php8.4`. The `runtime` field is typed with all nine.
 
 Once `versions.list` shows the version `ready`, `fn.url` answers. See the
 [guide](https://docs.pantechdynamics.com/compute/serverless-functions).
