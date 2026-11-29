@@ -1257,7 +1257,7 @@ export interface paths {
      * Create a bucket
      * @description Creates a bucket. It is usable once `state` is `active`, usually within seconds; follow `operation_id` or get the bucket. Objects are reached with any S3 tool at `endpoint` using path-style addressing (`<endpoint>/<bucket>/<key>`) and an access key.
      *
-     *     Stored data is billed per GiB-month, measured hourly; an empty bucket costs nothing. Requests and transfer are not charged during the beta.
+     *     Stored data is billed per GiB-month, measured hourly; an empty bucket costs nothing. Data sent out and requests are billed too; data in, deletes and abandoned multipart uploads are free.
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns the first bucket.
      *
@@ -2208,6 +2208,339 @@ export interface paths {
      *     **Scope:** `write`.
      */
     patch: operations["updateBucketDomain"];
+    trace?: never;
+  };
+  "/public/v1/functions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List functions
+     * @description Your organization's functions, each with the URL it answers on.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listFunctions"];
+    put?: never;
+    /**
+     * Create a function
+     * @description Creates a function and gives it its URL at once. It serves nothing until its first deploy succeeds. Returns `201` with the function; there is no operation to follow.
+     *
+     *     `auth` is `key` (the default: callers send one of the function's keys in the `Authorization` header) or `public` (anyone with the URL may call it).
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` and body returns the function the first attempt created.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createFunction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a function
+     * @description One function.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getFunction"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete a function
+     * @description Deletes the function: its URL stops answering at once and its keys stop working. Its versions and code are removed in the background. Works even when functions are switched off for your organization.
+     *
+     *     **Scope:** `write` (an AI app's key also needs `delete`).
+     */
+    delete: operations["deleteFunction"];
+    options?: never;
+    head?: never;
+    /**
+     * Change a function
+     * @description Changes who may call the function (`auth`) and how many requests it serves at once (`max_concurrency`). Send either or both; the change applies to new requests within seconds.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateFunction"];
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/deploy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Deploy a function
+     * @description Builds a new version from your code. The version is numbered, starts `building`, and serves once its build succeeds; follow `operation_id` until it finishes. The version that was serving keeps serving until then, and if the build fails.
+     *
+     *     Send the code one of two ways:
+     *
+     *     - **One file:** a JSON body with `source.filename` (such as `index.mjs` or `main.py`) and `source.content`, at most 256 KiB.
+     *     - **A zip:** `multipart/form-data` with a `spec` part holding the same JSON without `source`, then a `code` part holding the zip, at most 25 MiB zipped and 250 MiB unpacked. Only files and folders; no links and no paths outside the zip.
+     *
+     *     Environment variables marked `secret` are stored encrypted and never returned: reading a version shows their names only.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns the version the first attempt created.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["deployFunction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/keys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a function's keys
+     * @description The keys a `key` function is called with. A key itself is shown only when it is created; this list shows its last four characters as `hint`.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listFunctionKeys"];
+    put?: never;
+    /**
+     * Create a function key
+     * @description Creates a key callers send as `Authorization: Bearer <key>`. The key is in this response only and is never shown again; store it now. A function has at most 10 keys that are not revoked.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` is not replayed: it creates another key. If a request may have gone through, list the keys and revoke one you did not receive.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createFunctionKey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/keys/{key_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Revoke a function key
+     * @description The key stops working within seconds. Revoked keys stay listed with `revoked_at`. Works even when functions are switched off for your organization.
+     *
+     *     **Scope:** `write` (an AI app's key also needs `delete`).
+     */
+    delete: operations["revokeFunctionKey"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/invocations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a function's invocations
+     * @description Every call of the function in the last 7 days, newest first, with its outcome, status and duration, and how many lines its code printed to stdout and stderr. Get one invocation to read its lines. A call appears within a few seconds of finishing.
+     *
+     *     **Scope:** `write`, because logs hold whatever the code printed.
+     */
+    get: operations["listFunctionInvocations"];
+    put?: never;
+    /**
+     * Invoke a function
+     * @description Calls the function's active version with the request body as its event and waits up to 60 seconds (or the function's own timeout, if shorter) for what its handler returns. The call skips the function's own authentication, so it works whether the function is public or needs a key, and it is billed like any other call.
+     *
+     *     The body is any JSON value up to 6 MiB; an empty body is the event `{}`. The answer is 200 whenever the handler ran, even if it threw or timed out: read `outcome`. This call takes no `Idempotency-Key`: each request runs the function once, and a retry runs it again, as a retried call to its URL would. The call's printed lines are at `GET /public/v1/functions/{function_id}/invocations/{request_id}` a few seconds later.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["invokeFunction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/invocations/{request_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get an invocation's logs
+     * @description One call of the function with every line its code printed, in order, each with its time and stream. A call keeps up to 256 KiB of output; beyond that the middle is left out and `dropped_bytes` says how much.
+     *
+     *     **Scope:** `write`, because logs hold whatever the code printed.
+     */
+    get: operations["getFunctionInvocation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/metrics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a function's metrics
+     * @description How the function's calls went over a period, in equal steps: how many reached the handler and how they ended, how many were refused at the concurrency limit or for want of capacity, cold starts, and durations (average and percentiles). It also gives the function's metered usage since the start of this month (UTC). A step appears about a minute after it ends; metrics are kept 14 days.
+     *
+     *     Durations are estimated from a histogram, so a percentile is accurate to its bucket. They are null in a step where no call reached the handler.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getFunctionMetrics"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/schedules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a function's schedules
+     * @description The schedules that call the function on a timetable, oldest first, each with its next run and how its last run ended.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listFunctionSchedules"];
+    put?: never;
+    /**
+     * Add a schedule to a function
+     * @description Calls the function on a timetable, starting at the next time the expression matches. Each run calls the version serving at that moment with this event:
+     *
+     *     `{"trigger": "schedule", "schedule_id": "fns_...", "event_id": "...", "scheduled_at": "...", "input": ...}`
+     *
+     *     A run is delivered at least once: in rare cases (a restart mid-run) it can be called twice with the same `event_id`, so a handler that must not repeat its work should remember the ids it has seen. Runs that were missed while the platform could not call the function are not caught up one by one; the schedule runs once and moves on. Each run is billed as a call.
+     *
+     *     `expression` is five cron fields (minute hour day-of-month month day-of-week, with lists, ranges, steps and names such as `MON-FRI`), a shortcut (`@hourly`, `@daily`, `@weekly`, `@monthly`), or `rate(N minutes|hours|days)`. Cron is read in `time_zone` (default `UTC`). A function has at most 10 schedules.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` is not replayed: it adds another schedule. If a request may have gone through, list the schedules and delete the extra one.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createFunctionSchedule"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/schedules/{schedule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a schedule
+     * @description Stops the schedule for good. A run already started finishes.
+     *
+     *     **Scope:** `write` (an AI app's key also needs `delete`).
+     */
+    delete: operations["deleteFunctionSchedule"];
+    options?: never;
+    head?: never;
+    /**
+     * Change a schedule
+     * @description Changes the fields sent and keeps the rest. `state` pauses (`paused`) or resumes (`active`) the schedule; a resumed schedule runs next at the next time its expression matches, not for the runs it missed while paused. `input` set to null removes it.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateFunctionSchedule"];
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/versions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a function's versions
+     * @description Every version deployed, newest first, with its build state. `active` marks the one serving.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listFunctionVersions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/functions/{function_id}/versions/{number}/activate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Serve a version
+     * @description Makes this version the one that serves: a rollback to an earlier version, or forward again. Only a version whose build succeeded can serve. New requests reach it within seconds.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["activateFunctionVersion"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/public/v1/images": {
@@ -7195,6 +7528,23 @@ export interface components {
        */
       action?: "allow" | "deny";
     };
+    CreateFunctionKeyRequest: {
+      /** @description A name for the key, such as `billing-service`: 1 to 63 lowercase letters, digits and hyphens. */
+      name: string;
+    };
+    CreateFunctionRequest: {
+      /** @description 1 to 63 lowercase letters, digits and hyphens, starting with a letter; unique in its zone. */
+      name: string;
+      /** @description The zone the function runs in, such as `af-abj-2`. */
+      zone_id: string;
+      /**
+       * @description `key` (the default) needs one of the function's keys; `public` lets anyone with the URL call it.
+       * @enum {string}
+       */
+      auth?: "key" | "public";
+      /** @description The most requests it serves at once. Left out, the organization's limit. */
+      max_concurrency?: number;
+    };
     CreateInstanceRequest: {
       /**
        * @description 1 to 255 characters of lowercase letters a-z, digits 0-9 and hyphens (-), starting and ending with a letter or digit, unique among your instances. Anything else is refused with 422 INVALID_INSTANCE_NAME. The guest hostname is derived from it (at most 63 characters).
@@ -7374,6 +7724,116 @@ export interface components {
        */
       instance_ids?: string[];
     };
+    /** @description A new function, and the operation that recorded it (already `succeeded`). */
+    CreatedFunction: components["schemas"]["Function"] & {
+      /** @description The operation that created the function. */
+      operation_id: string;
+    };
+    /** @description A new key. `key` is shown only here. */
+    CreatedFunctionKey: components["schemas"]["FunctionKey"] & {
+      /** @description The key itself, starting `pfk_`. Callers send it as `Authorization: Bearer <key>`. Store it now: it is never shown again. */
+      key: string;
+    };
+    DeployFunctionMultipart: {
+      spec: components["schemas"]["DeployFunctionSettings"];
+      /**
+       * Format: binary
+       * @description The zip: at most 25 MiB zipped and 250 MiB unpacked, files and folders only.
+       */
+      code: string;
+    };
+    /** @description A deploy of one inline file. */
+    DeployFunctionRequest: {
+      /**
+       * @description The language runtime.
+       * @enum {string}
+       */
+      runtime: "nodejs22" | "python3.13";
+      /** @description What to call: `file.export` for Node.js (default `index.handler`) or `module.function` for Python (default `main.handler`). */
+      handler?: string;
+      /**
+       * @description Memory per instance, in MiB. Left out, 128.
+       * @enum {integer}
+       */
+      memory_mib?: 128 | 256 | 512 | 1024 | 2048;
+      /** @description How long one request may run. Left out, 30. */
+      timeout_seconds?: number;
+      /** @description Environment variables, at most 4 KiB in all. */
+      environment?: components["schemas"]["FunctionEnvironmentVariable"][];
+      /** @description The single source file. */
+      source: {
+        /** @description The file's name, such as `index.mjs` or `main.py`, with no folders. */
+        filename: string;
+        /** @description The file's text, at most 256 KiB. */
+        content: string;
+      };
+    };
+    DeployFunctionSettings: {
+      /**
+       * @description The language runtime.
+       * @enum {string}
+       */
+      runtime: "nodejs22" | "python3.13";
+      /** @description What to call: `file.export` for Node.js (default `index.handler`) or `module.function` for Python (default `main.handler`). */
+      handler?: string;
+      /**
+       * @description Memory per instance, in MiB. Left out, 128.
+       * @enum {integer}
+       */
+      memory_mib?: 128 | 256 | 512 | 1024 | 2048;
+      /** @description How long one request may run. Left out, 30. */
+      timeout_seconds?: number;
+      /** @description Environment variables, at most 4 KiB in all. */
+      environment?: components["schemas"]["FunctionEnvironmentVariable"][];
+    };
+    /** @description A function: code that runs on each request to its URL. */
+    Function: {
+      /** @description The function's id, starting `fn_`. */
+      id: string;
+      /** @description The function's name. */
+      name: string;
+      /** @description The zone it runs in. */
+      zone_id: string;
+      /** @description Where it answers: `https://<random>.fn.pantechdynamics.com`. */
+      url: string;
+      /**
+       * @description `key`: callers send one of its keys. `public`: anyone with the URL.
+       * @enum {string}
+       */
+      auth: "key" | "public";
+      /** @description The most requests it serves at once. */
+      max_concurrency: number;
+      /** @description The newest version's number; 0 before the first deploy. */
+      latest_version: number;
+      /** @description The version serving; 0 until a build first succeeds. */
+      active_version: number;
+      /**
+       * @description `active`, or `deleted` once deleted.
+       * @enum {string}
+       */
+      state: "active" | "deleted";
+      /**
+       * Format: date-time
+       * @description When it was created.
+       */
+      created_at: string;
+    };
+    /** @description A deploy that was accepted: the new version, and the operation building it. */
+    FunctionDeployment: {
+      /** @description The build. Poll `GET /public/v1/operations/{operation_id}` (also the `Location` header) until it is `succeeded` or `failed`. */
+      operation_id: string;
+      /** @description The operation's status when accepted, usually `submitting`. */
+      status: string;
+      version: components["schemas"]["FunctionVersion"];
+    };
+    FunctionEnvironmentVariable: {
+      /** @description Letters, digits and underscores, not starting with a digit or `PANTECH_`. */
+      name: string;
+      /** @description The value. Empty when reading a secret variable: secret values are never returned. */
+      value: string;
+      /** @description Stored encrypted and never returned. */
+      secret: boolean;
+    };
     /** @description A bucket. */
     Bucket: {
       /** @description The bucket's id, starting `bkt_`. */
@@ -7417,7 +7877,7 @@ export interface components {
        * @enum {string}
        */
       encryption?: "none" | "sse_s3";
-      /** @description Key prefixes anyone may read without a key, sorted. Empty is wholly private. */
+      /** @description Key prefixes anyone may read without a key, sorted. Empty is wholly private; `[""]` (one empty prefix) is public read for every object. */
       public_prefixes: string[];
       /**
        * @description `provisioning` until the bucket can be used, `updating` while a change is applied.
@@ -7478,7 +7938,7 @@ export interface components {
        * @enum {string}
        */
       encryption?: "none" | "sse_s3";
-      /** @description Key prefixes anyone may read without a key, e.g. `public/`. At most 20. */
+      /** @description Key prefixes anyone may read without a key, e.g. `public/`. At most 20. `[""]` (one empty prefix) makes every object public read. */
       public_prefixes?: string[];
     };
     /** @description Send only what changes. */
@@ -7495,7 +7955,7 @@ export interface components {
        * @enum {string}
        */
       encryption?: "none" | "sse_s3";
-      /** @description Replaces the public prefixes; an empty list makes the bucket wholly private. */
+      /** @description Replaces the public prefixes: `[""]` (one empty prefix) makes every object public read, and an empty list makes the bucket wholly private. */
       public_prefixes?: string[];
     };
     ObjectStorageStatus: {
@@ -7600,6 +8060,319 @@ export interface components {
        * @example 2027-01-01T00:00:00Z
        */
       expires_at?: string;
+    };
+    /** @description A key a `key` function is called with, without the key itself. */
+    FunctionKey: {
+      /** @description The key's id, starting `fnk_`. */
+      id: string;
+      /** @description The function it opens. */
+      function_id: string;
+      /** @description The key's name. */
+      name: string;
+      /** @description The key's last four characters, to tell keys apart. */
+      hint: string;
+      /**
+       * Format: date-time
+       * @description When it was created.
+       */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When it was revoked; null while it works.
+       */
+      revoked_at: string | null;
+    };
+    FunctionKeyList: {
+      data: components["schemas"]["FunctionKey"][];
+    };
+    /** @description A timetable the function is called on. */
+    FunctionSchedule: {
+      /** @description The schedule's id, starting `fns_`. */
+      id: string;
+      /** @description The function it calls. */
+      function_id: string;
+      /** @description Five cron fields, a shortcut such as `@daily`, or `rate(N minutes|hours|days)`. */
+      expression: string;
+      /** @description The IANA time zone cron is read in. */
+      time_zone: string;
+      /** @description A note for people; empty when none. */
+      description: string;
+      /** @description JSON passed to every run as the event's `input`; null when none. */
+      input: Record<string, never> | unknown[] | string | number | boolean | null;
+      /**
+       * @description `active` runs on the timetable; `paused` does not.
+       * @enum {string}
+       */
+      state: "active" | "paused";
+      /**
+       * Format: date-time
+       * @description When it runs next; null while paused.
+       */
+      next_run_at: string | null;
+      /**
+       * Format: date-time
+       * @description When the last run was due; null before the first.
+       */
+      last_run_at: string | null;
+      /**
+       * @description How the last run ended: `ok`, `error`, `timeout` or `crashed` as for any call; `not_serving` (no version was serving), `suspended`, `throttled` (at the concurrency limit), `busy` (no capacity), or `failed` (it could not be called). Null before the first run.
+       * @enum {string|null}
+       */
+      last_outcome:
+        | "ok"
+        | "error"
+        | "timeout"
+        | "crashed"
+        | "not_serving"
+        | "suspended"
+        | "throttled"
+        | "busy"
+        | "failed"
+        | null;
+      /** @description The last run's request id, to find its logs; null when it did not reach the code. */
+      last_request_id: string | null;
+      /**
+       * Format: date-time
+       * @description When it was added.
+       */
+      created_at: string;
+    };
+    FunctionScheduleList: {
+      data: components["schemas"]["FunctionSchedule"][];
+    };
+    CreateFunctionScheduleRequest: {
+      /**
+       * @description Five cron fields (minute hour day-of-month month day-of-week), `@hourly`, `@daily`, `@weekly`, `@monthly`, or `rate(N minutes|hours|days)`. At most once a minute.
+       * @example 0 9 * * MON-FRI
+       */
+      expression: string;
+      /**
+       * @description An IANA time zone cron is read in. Defaults to `UTC`.
+       * @example Africa/Lagos
+       */
+      time_zone?: string;
+      /** @description A note for people, on one line. */
+      description?: string;
+      /** @description Any JSON value, at most 8 KiB, passed to every run as the event's `input`. */
+      input?: unknown;
+    };
+    /** @description The fields to change; the rest stay. */
+    UpdateFunctionScheduleRequest: {
+      /** @description As when adding one. */
+      expression?: string;
+      /** @description As when adding one. */
+      time_zone?: string;
+      description?: string;
+      /** @description Any JSON value, at most 8 KiB; null removes it. */
+      input?: unknown;
+      /**
+       * @description `paused` stops runs; `active` resumes them from the next match.
+       * @enum {string}
+       */
+      state?: "active" | "paused";
+    };
+    FunctionList: {
+      data: components["schemas"]["Function"][];
+    };
+    /** @description One deploy of a function's code and settings. */
+    FunctionVersion: {
+      /** @description The version's id, starting `fnv_`. */
+      id: string;
+      /** @description The function. */
+      function_id: string;
+      /** @description 1 for the first deploy, then 2, 3, … */
+      number: number;
+      /**
+       * @description The language runtime.
+       * @enum {string}
+       */
+      runtime: "nodejs22" | "python3.13";
+      /** @description What is called on each request. */
+      handler: string;
+      /** @description Memory per instance, in MiB. */
+      memory_mib: number;
+      /** @description How long one request may run. */
+      timeout_seconds: number;
+      /** @description Its environment variables; secret ones without their values. */
+      environment: components["schemas"]["FunctionEnvironmentVariable"][];
+      /** @description The SHA-256 of the zip that was deployed, in hex. */
+      code_sha256: string;
+      /**
+       * @description `building`, then `ready` (it can serve) or `failed`.
+       * @enum {string}
+       */
+      state: "building" | "ready" | "failed";
+      /** @description Why the build failed; null otherwise. */
+      failure_reason: string | null;
+      /** @description It is the version serving. */
+      active: boolean;
+      /**
+       * Format: date-time
+       * @description When it was deployed.
+       */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description When its build finished; null while building.
+       */
+      finished_at: string | null;
+    };
+    /** @description One call of a function, without its lines. */
+    FunctionInvocationSummary: {
+      /** @description The call's request id, as its response's `X-Request-Id` header gave it. */
+      request_id: string;
+      /** @description The version that served it. */
+      version: number;
+      /**
+       * Format: date-time
+       * @description When the call started.
+       */
+      started_at: string;
+      /** @description How long it ran, in milliseconds. */
+      duration_ms: number;
+      /**
+       * @description `ok` it returned; `error` it threw or returned an error; `timeout` it ran past its timeout; `crashed` its process exited.
+       * @enum {string}
+       */
+      outcome: "ok" | "error" | "timeout" | "crashed";
+      /** @description The HTTP status the caller received. */
+      status: number;
+      /** @description How many lines it printed. */
+      line_count: number;
+      /** @description Bytes of output left out because the call printed more than 256 KiB; 0 when nothing was. */
+      dropped_bytes: number;
+    };
+    /** @description One call of a function with every line its code printed. */
+    FunctionInvocation: {
+      /** @description The call's request id, as its response's `X-Request-Id` header gave it. */
+      request_id: string;
+      /** @description The version that served it. */
+      version: number;
+      /**
+       * Format: date-time
+       * @description When the call started.
+       */
+      started_at: string;
+      /** @description How long it ran, in milliseconds. */
+      duration_ms: number;
+      /**
+       * @description `ok` it returned; `error` it threw or returned an error; `timeout` it ran past its timeout; `crashed` its process exited.
+       * @enum {string}
+       */
+      outcome: "ok" | "error" | "timeout" | "crashed";
+      /** @description The HTTP status the caller received. */
+      status: number;
+      /** @description How many lines it printed. */
+      line_count: number;
+      /** @description Bytes of output left out because the call printed more than 256 KiB; 0 when nothing was. */
+      dropped_bytes: number;
+      /** @description Every line it printed, in order. */
+      lines: components["schemas"]["FunctionLogLine"][];
+    };
+    FunctionLogLine: {
+      /**
+       * Format: date-time
+       * @description When the line was printed.
+       */
+      at: string;
+      /**
+       * @description Where it was printed.
+       * @enum {string}
+       */
+      stream: "stdout" | "stderr";
+      /** @description The line, without its newline. Control characters and terminal colour codes are removed. */
+      text: string;
+    };
+    FunctionInvokeResult: {
+      /** @description The call's request id; its logs are under this id. */
+      request_id: string;
+      /** @description The version that ran. */
+      version: number;
+      /**
+       * @description `ok` the handler returned; `error` it threw or returned an error; `timeout` it ran past its timeout; `crashed` its runtime stopped.
+       * @enum {string}
+       */
+      outcome: "ok" | "error" | "timeout" | "crashed";
+      /** @description How long the handler ran, in milliseconds. */
+      duration_ms: number;
+      /** @description What the handler returned, as JSON, when `outcome` is `ok`; otherwise null. */
+      response: unknown;
+    };
+    FunctionMetricsCounts: {
+      /** @description Calls that reached the handler. */
+      requests: number;
+      /** @description Of those, calls whose handler threw or returned an error. */
+      errors: number;
+      /** @description Of those, calls that ran past the function's timeout. */
+      timeouts: number;
+      /** @description Of those, calls whose runtime stopped. */
+      crashes: number;
+      /** @description Calls refused with 429 because the function was running as many requests as its concurrency limit allows. */
+      throttled: number;
+      /** @description Calls refused with 503 for want of free capacity. */
+      busy: number;
+      /** @description Calls that had to start a new instance first. */
+      cold_starts: number;
+      /** @description Average time the handler ran, in milliseconds. */
+      avg_duration_ms: number | null;
+      /** @description Median duration, in milliseconds. */
+      p50_ms: number | null;
+      /** @description 95th-percentile duration, in milliseconds. */
+      p95_ms: number | null;
+      /** @description 99th-percentile duration, in milliseconds. */
+      p99_ms: number | null;
+      /** @description Average time a cold start took before the handler ran, in milliseconds; null with no cold starts. */
+      avg_startup_ms: number | null;
+    };
+    FunctionMetricsPoint: {
+      /**
+       * Format: date-time
+       * @description When the step starts.
+       */
+      start: string;
+    } & components["schemas"]["FunctionMetricsCounts"];
+    FunctionMetrics: {
+      /** @enum {string} */
+      period: "1h" | "6h" | "24h" | "7d" | "14d";
+      /**
+       * Format: date-time
+       * @description Start of the first step.
+       */
+      since: string;
+      /**
+       * Format: date-time
+       * @description End of the last step, which is still in progress.
+       */
+      until: string;
+      /** @description Length of each step. */
+      step_seconds: number;
+      /** @description One per step, oldest first, empty steps included. */
+      points: components["schemas"]["FunctionMetricsPoint"][];
+      total: components["schemas"]["FunctionMetricsCounts"];
+      /** @description Metered usage since the start of this month (UTC), in whole hours; the current hour is added once it ends. */
+      month: {
+        /** @description Billable calls. */
+        requests: number;
+        /** @description Memory multiplied by duration, in GiB-seconds. */
+        gib_seconds: number;
+      };
+    };
+    FunctionInvocationList: {
+      data: components["schemas"]["FunctionInvocationSummary"][];
+      /** @description Pass as `cursor` for older invocations; null on the last page. */
+      next_cursor: string | null;
+    };
+    FunctionVersionList: {
+      data: components["schemas"]["FunctionVersion"][];
+    };
+    UpdateFunctionRequest: {
+      /**
+       * @description `key` or `public`.
+       * @enum {string}
+       */
+      auth?: "key" | "public";
+      /** @description The most requests it serves at once. */
+      max_concurrency?: number;
     };
     UpdateLoadBalancerRequest: {
       /**
@@ -9383,6 +10156,13 @@ export interface components {
       connections?: "keep" | "move";
       /** @description Allow rotate now. Needs it enabled for your organization. */
       on_demand?: boolean;
+      /**
+       * @description What happens if the dynamic IP path becomes unreachable. `static` (default): fall back to the instance's static IP. `block` (kill switch, requires Pantech agent 0.5.3+): block outbound traffic until the path recovers while keeping inbound static-IP access alive. Omitted on update preserves the current setting.
+       * @enum {string}
+       */
+      fallback_policy?: "static" | "block";
+      /** @description When true, pauses scheduled rotations while holding the current dynamic IP (billing continues at the active tier; rotate now still works). When false, resumes the schedule from now. Omitted on update preserves the current setting. */
+      paused?: boolean;
     };
     AddressRotation: {
       instance_id: string;
@@ -9392,6 +10172,13 @@ export interface components {
       connections: "keep" | "move";
       /** @description Whether rotate now is allowed. */
       on_demand: boolean;
+      /**
+       * @description `static`: falls back to the instance's static IP if unreachable. `block`: fail-closed kill switch blocks outbound traffic until restored.
+       * @enum {string}
+       */
+      fallback_policy: "static" | "block";
+      /** @description Whether scheduled rotations are currently paused to hold the active dynamic IP. */
+      paused: boolean;
       /**
        * @description `enabling` until the first dynamic IP is ready, `active`, `degraded` (active on reduced capacity, or the dynamic IP is not reachable and outbound traffic uses the instance's static IP until it is restored; see `failure_reason`), `disabling`, `off`, or `failed` (see `failure_reason`).
        * @enum {string}
@@ -19733,6 +20520,1591 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       429: components["responses"]["RateLimited"];
+    };
+  };
+  listFunctions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Functions. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  createFunction: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateFunctionRequest"];
+      };
+    };
+    responses: {
+      /** @description The function. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedFunction"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       *     `FUNCTION_LIMIT_REACHED`: the organization already has the most functions allowed. Delete one, or contact support to raise the limit.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_NAME_TAKEN`: a function with that name already exists in this zone. Choose a different name.
+       *     `IDEMPOTENCY_CONFLICT`: this `Idempotency-Key` was already used for a different request. Use a new key.
+       *     `ACCOUNT_SUSPENDED`: the account has an overdue invoice. Pay it under Billing in the console, then try again.
+       *     `ACCOUNT_NOT_ACTIVE`: billing setup is not finished. Finish it under Billing in the console, then try again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `name` `REQUIRED` or `INVALID`: use 1 to 63 lowercase letters, digits and hyphens, starting with a letter.
+       *     `zone_id` `REQUIRED`: send a zone, such as `af-abj-2`.
+       *     `auth` `INVALID`: use `public` or `key`.
+       *     `max_concurrency` `INVALID`: use a number from 1 to the organization's limit.
+       *     `FUNCTION_ZONE_UNAVAILABLE`: functions are not offered in this zone. Choose another zone.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getFunction: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The function. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Function"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  deleteFunction: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The delete was accepted. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  updateFunction: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateFunctionRequest"];
+      };
+    };
+    responses: {
+      /** @description The function. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Function"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_DELETED`: the function has been deleted. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: `auth` must be `public` or `key`, and `max_concurrency` from 1 to the organization's limit; send at least one of them. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  deployFunction: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeployFunctionRequest"];
+        "multipart/form-data": components["schemas"]["DeployFunctionMultipart"];
+      };
+    };
+    responses: {
+      /** @description The deploy was accepted. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionDeployment"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_DELETED`: the function has been deleted.
+       *     `IDEMPOTENCY_CONFLICT`: this `Idempotency-Key` was already used for a different request. Use a new key.
+       *     `ACCOUNT_SUSPENDED`: the account has an overdue invoice. Pay it under Billing in the console, then try again.
+       *     `ACCOUNT_NOT_ACTIVE`: billing setup is not finished. Finish it under Billing in the console, then try again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_CODE_TOO_LARGE`: the code is over 25 MiB zipped or 250 MiB unpacked. Remove what the function does not need, such as tests and build tools. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22` or `python3.13`.
+       *     `handler` `INVALID`: use `file.export` for Node.js or `module.function` for Python.
+       *     `memory_mib` `INVALID`: use 128, 256, 512, 1024 or 2048.
+       *     `timeout_seconds` `INVALID`: use 1 to 900.
+       *     `environment` `INVALID`: names are letters, digits and underscores, not starting `PANTECH_`, with at most 4 KiB in all.
+       *     `source` `INVALID_FUNCTION_SOURCE`: a file name with no folders, and content of at most 256 KiB.
+       *     `code` `FUNCTION_CODE_REQUIRED`: send a zip as the `code` part, or a single file as `source`.
+       *     `FUNCTION_CODE_INVALID`: the zip is not a zip of plain files and folders.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  listFunctionKeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Keys. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionKeyList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  createFunctionKey: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateFunctionKeyRequest"];
+      };
+    };
+    responses: {
+      /** @description The key, with the key itself. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedFunctionKey"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       *     `FUNCTION_KEY_LIMIT_REACHED`: the function already has 10 keys. Revoke one first.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: `name` must be 1 to 63 lowercase letters, digits and hyphens, starting with a letter. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  revokeFunctionKey: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+        /** @description The key's id. */
+        key_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The revoked key. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionKey"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it.
+       *     `FUNCTION_KEY_NOT_FOUND`: the function has no key with this id.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  listFunctionInvocations: {
+    parameters: {
+      query?: {
+        /** @description Items per page, 1 to 100. Defaults to 50. */
+        limit?: components["parameters"]["Limit"];
+        /** @description The previous page's `next_cursor`, to get the next page. Leave out for the first page; keep the other parameters the same. */
+        cursor?: components["parameters"]["Cursor"];
+        /** @description Only these outcomes, comma-separated: `ok`, `error` (the handler threw or returned an error), `timeout`, `crashed`. */
+        outcome?: string;
+        /** @description Only invocations with a line containing this text (case-sensitive), at most 200 characters on one line. */
+        q?: string;
+        /** @description Only the invocation with this request id, from the response's `X-Request-Id` header. */
+        request_id?: string;
+        /** @description Only invocations that started at or after this time (RFC 3339). */
+        since?: string;
+        /** @description Only invocations that started before this time (RFC 3339). */
+        until?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Invocations, without their lines. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionInvocationList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin. Reading logs needs the `functions:ReadLogs` permission, which owners, admins and developers have.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: a filter is not valid: `limit` 1 to 100, `cursor` from a previous page, `outcome` from the list above, `q` at most 200 characters on one line, `since` and `until` RFC 3339 times with `since` before `until`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_LOGS_UNAVAILABLE`: logs cannot be read right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  invokeFunction: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The event, any JSON value up to 6 MiB. */
+    requestBody?: {
+      content: {
+        "application/json": unknown;
+      };
+    };
+    responses: {
+      /** @description The handler ran; `outcome` says how it ended. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionInvokeResult"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin. Invoking needs the `functions:Invoke` permission, which owners, admins and developers have.
+       *     `FUNCTION_SUSPENDED`: the function's organization is suspended, so it does not run.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_NOT_SERVING`: the function has no version serving yet, or was deleted. Deploy a version and wait for it to be ready. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_EVENT_TOO_LARGE`: the event is over 6 MiB. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: the body is not a JSON value (`event`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_CONCURRENCY_LIMIT`: the function is running as many calls as its concurrency limit allows. Retry after `Retry-After`.
+       *     `RATE_LIMITED`: too many requests for this key. Retry after `Retry-After`.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_BUSY`: no capacity is free to run the function right now. Retry shortly.
+       *     `FUNCTION_INVOKE_UNAVAILABLE`: functions cannot be invoked right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getFunctionInvocation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+        /** @description The invocation's request id, from the response's `X-Request-Id` header. */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invocation with its lines. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionInvocation"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin. Reading logs needs the `functions:ReadLogs` permission, which owners, admins and developers have.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it.
+       *     `FUNCTION_INVOCATION_NOT_FOUND`: no invocation with this request id in the last 7 days.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_LOGS_UNAVAILABLE`: logs cannot be read right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getFunctionMetrics: {
+    parameters: {
+      query?: {
+        /** @description How far back: `1h` in 1-minute steps, `6h` in 5-minute steps, `24h` (the default) in 15-minute steps, `7d` in hourly steps, `14d` in 3-hour steps. */
+        period?: "1h" | "6h" | "24h" | "7d" | "14d";
+      };
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The function's metrics. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionMetrics"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: `period` is not one of `1h`, `6h`, `24h`, `7d` or `14d`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_METRICS_UNAVAILABLE`: metrics cannot be read right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listFunctionSchedules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The function's schedules. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionScheduleList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_SCHEDULES_UNAVAILABLE`: schedules cannot be read or changed right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createFunctionSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateFunctionScheduleRequest"];
+      };
+    };
+    responses: {
+      /** @description The schedule. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionSchedule"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       *     `FUNCTION_SCHEDULE_LIMIT_REACHED`: the function already has 10 schedules. Delete one first.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `ACCOUNT_SUSPENDED`: the account has an overdue invoice. Pay it under Billing in the console, then try again.
+       *     `ACCOUNT_NOT_ACTIVE`: billing setup is not finished. Finish it under Billing in the console, then try again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `expression` `REQUIRED` or `INVALID`: use five cron fields (minute hour day month weekday), a shortcut such as `@daily`, or `rate(N minutes|hours|days)`; at most once a minute.
+       *     `time_zone` `INVALID`: use an IANA time zone such as `UTC` or `Africa/Lagos`.
+       *     `description` `INVALID`: use at most 200 characters on one line.
+       *     `input` `INVALID`: use a JSON value of at most 8 KiB.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_SCHEDULES_UNAVAILABLE`: schedules cannot be read or changed right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteFunctionSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+        /** @description The schedule's id. */
+        schedule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedule is deleted. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_NOT_FOUND`: no function with this id exists in your organization. List your functions to find it.
+       *     `FUNCTION_SCHEDULE_NOT_FOUND`: the function has no schedule with this id. List its schedules to find it.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_SCHEDULES_UNAVAILABLE`: schedules cannot be read or changed right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  updateFunctionSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+        /** @description The schedule's id. */
+        schedule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateFunctionScheduleRequest"];
+      };
+    };
+    responses: {
+      /** @description The schedule. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionSchedule"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_NOT_FOUND`: no function with this id exists in your organization. List your functions to find it.
+       *     `FUNCTION_SCHEDULE_NOT_FOUND`: the function has no schedule with this id. List its schedules to find it.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `ACCOUNT_SUSPENDED`: the account has an overdue invoice. Pay it under Billing in the console, then try again.
+       *     `ACCOUNT_NOT_ACTIVE`: billing setup is not finished. Finish it under Billing in the console, then try again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `expression` `REQUIRED` or `INVALID`: use five cron fields (minute hour day month weekday), a shortcut such as `@daily`, or `rate(N minutes|hours|days)`; at most once a minute.
+       *     `time_zone` `INVALID`: use an IANA time zone such as `UTC` or `Africa/Lagos`.
+       *     `description` `INVALID`: use at most 200 characters on one line.
+       *     `input` `INVALID`: use a JSON value of at most 8 KiB.
+       *     `state` `INVALID`: use `active` or `paused`.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `FUNCTION_SCHEDULES_UNAVAILABLE`: schedules cannot be read or changed right now. Retry shortly.
+       *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listFunctionVersions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Versions. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionVersionList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  activateFunctionVersion: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The function's id. */
+        function_id: string;
+        /** @description The version number: 1 for the first deploy, then 2, 3, … */
+        number: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The function. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Function"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `FUNCTIONS_UNAVAILABLE`: functions are not available to this organization.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `NOT_FOUND`: no function with this id exists in your organization. List your functions to find it.
+       *     `FUNCTION_VERSION_NOT_FOUND`: the function has no version with this number.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `FUNCTION_VERSION_NOT_READY`: only a version whose build succeeded can serve.
+       *     `FUNCTION_DELETED`: the function has been deleted.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
     };
   };
   listImages: {

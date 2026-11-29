@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import { FUNCTION_ZIP_MAX_BYTES } from "../src/index.ts";
+import { json, mockClient } from "./helpers.ts";
+
+const fn = {
+  id: "fn_1",
+  name: "hello",
+  zone_id: "af-abj-1",
+  url: "https://k3j9.fn.pantechdynamics.com",
+  auth: "key",
+  max_concurrency: 10,
+  latest_version: 0,
+  active_version: 0,
+  state: "active",
+  created_at: "2026-11-29T09:00:00Z",
+};
+
+const deployment = {
+  operation_id: "op_1",
+  status: "submitting",
+  version: {
+    id: "fnv_1",
+    function_id: "fn_1",
+    number: 1,
+    runtime: "nodejs22",
+    handler: "index.handler",
+    memory_mib: 128,
+    timeout_seconds: 30,
+    environment: [{ name: "TOKEN", value: "", secret: true }],
+    code_sha256: "ab",
+    state: "building",
+    failure_reason: null,
+    active: false,
+    created_at: "2026-11-29T09:00:00Z",
+    finished_at: null,
+  },
+};
+
+describe("functions", () => {
+  it("creates, deploys one file with a secret, and lists versions", async () => {
+    const { client, calls } = mockClient((_, i) =>
+      i === 0
+        ? json(201, { ...fn, operation_id: "op_0" })
+        : i === 1
+          ? json(202, deployment)
+          : json(200, { data: [deployment.version] }),
+    );
+    const created = await client.functions.create({ name: "hello", zone_id: "af-abj-1", auth: "public" });
+    expect(created.url).toContain(".fn.pantechdynamics.com");
+    const d = await client.functions.deploy("fn_1", {
+      runtime: "nodejs22",
+      environment: [{ name: "TOKEN", value: "s3cret", secret: true }],
+      source: { filename: "index.mjs", content: "export function handler() { return 1 }" },
+    });
+    expect(d.version.state).toBe("building");
+    const versions = await client.functions.versions.list("fn_1");
+    expect(versions.data[0]?.environment[0]?.value).toBe("");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      "POST /public/v1/functions",
+      "POST /public/v1/functions/fn_1/deploy",
+      "GET /public/v1/functions/fn_1/versions",
+    ]);
+    expect(calls[1]?.body).toEqual({
+      runtime: "nodejs22",
+      environment: [{ name: "TOKEN", value: "s3cret", secret: true }],
+      source: { filename: "index.mjs", content: "export function handler() { return 1 }" },
+    });
+    expect(calls[1]?.headers.get("idempotency-key")).toBeTruthy();
+  });
+
+  it("deploys a zip as multipart: spec first, then the code", async () => {
+    const { client, calls } = mockClient(() => json(202, deployment));
+    const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    await client.functions.deployZip("fn_1", { runtime: "python3.13", handler: "main.handler" }, zip);
+    const body = calls[0]?.body;
+    expect(body).toBeInstanceOf(FormData);
+    const form = body as FormData;
+    expect([...form.keys()]).toEqual(["spec", "code"]);
+    expect(JSON.parse(form.get("spec") as string)).toEqual({ runtime: "python3.13", handler: "main.handler" });
+    const code = form.get("code") as File;
+    expect(new Uint8Array(await code.arrayBuffer())).toEqual(zip);
+    // fetch sets multipart's content type with its boundary; the SDK must not.
+    expect(calls[0]?.headers.get("content-type")).toBeNull();
+    expect(calls[0]?.headers.get("idempotency-key")).toBeTruthy();
+  });
+
+  it("refuses an empty or oversized zip before sending", async () => {
+    const { client, calls } = mockClient(() => json(202, deployment));
+    await expect(client.functions.deployZip("fn_1", { runtime: "nodejs22" }, new Uint8Array())).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      client.functions.deployZip("fn_1", { runtime: "nodejs22" }, new Uint8Array(FUNCTION_ZIP_MAX_BYTES + 1)),
+    ).rejects.toThrow(/25 MiB/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("invokes once with the event as the body, never retrying", async () => {
+    const { client, calls } = mockClient(() =>
+      json(502, { type: "about:blank", title: "Bad gateway", status: 502, code: "INTERNAL", detail: "x" }),
+    );
+    await expect(client.functions.invoke("fn_1", { name: "Ada" })).rejects.toBeTruthy();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toEqual({ name: "Ada" });
+  });
+
+  it("filters invocations, pauses a schedule and reads metrics", async () => {
+    const { client, calls } = mockClient((_, i) =>
+      i === 0
+        ? json(200, { data: [], next_cursor: null })
+        : i === 1
+          ? json(200, { id: "fns_1", state: "paused" })
+          : json(200, { period: "1h", points: [], total: { requests: 0 } }),
+    );
+    await client.functions.invocations.list("fn_1", { outcome: "error", q: "boom" });
+    await client.functions.schedules.update("fn_1", "fns_1", { state: "paused" });
+    await client.functions.metrics.get("fn_1", { period: "1h" });
+    expect(calls[0]?.url.search).toContain("outcome=error");
+    expect(calls[0]?.url.search).toContain("q=boom");
+    expect(calls[1]?.method).toBe("PATCH");
+    expect(calls[1]?.body).toEqual({ state: "paused" });
+    expect(calls[2]?.url.search).toBe("?period=1h");
+  });
+});

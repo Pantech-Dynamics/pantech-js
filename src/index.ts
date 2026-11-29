@@ -49,6 +49,7 @@ export { type Page, paginate } from "./pagination.js";
 export type { IfMatchOptions } from "./resource.js";
 export type { RecordWriteOptions } from "./resources/dns.js";
 export type { DomainOrderRef, DomainOrderWaitOptions } from "./resources/domains.js";
+export { FUNCTION_ZIP_MAX_BYTES } from "./resources/functions.js";
 export type { OperationRef } from "./resources/operations.js";
 export type {
   BodyOf,

@@ -17,6 +17,7 @@ import { Certificates } from "./resources/certificates.js";
 import { DatabaseOrders, Databases } from "./resources/databases.js";
 import { DNS } from "./resources/dns.js";
 import { Domains } from "./resources/domains.js";
+import { Functions } from "./resources/functions.js";
 import { IAM } from "./resources/iam.js";
 import { InstanceOrders, Instances } from "./resources/instances.js";
 import { Kubernetes } from "./resources/kubernetes.js";
@@ -83,8 +84,11 @@ export interface RequestOptions {
 
 export type HTTPMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-/** A raw binary (or plain text) request payload, sent without JSON serialization. */
-export type BinaryBody = Uint8Array | ArrayBuffer | Blob | string;
+/**
+ * A raw request payload, sent without JSON serialization: bytes, text, or a
+ * FormData for a multipart upload (fetch sets its boundary).
+ */
+export type BinaryBody = Uint8Array | ArrayBuffer | Blob | string | FormData;
 
 /** A low-level request, for endpoints you want to call directly. */
 export interface APIRequest {
@@ -167,6 +171,8 @@ export class Pantech {
   readonly domains: Domains;
   /** The private container registry: namespace, repositories, tags and registry tokens. */
   readonly registry: Registry;
+  /** Serverless functions: code on its own URL, deploys, versions, keys, invoke, logs, metrics and schedules. */
+  readonly functions: Functions;
   /** Teams and access policies: who may do what, on which resources. */
   readonly iam: IAM;
   /** TLS certificates Pantech issues and renews, or ones you import. */
@@ -223,6 +229,7 @@ export class Pantech {
     this.dns = new DNS(this);
     this.domains = new Domains(this);
     this.registry = new Registry(this);
+    this.functions = new Functions(this);
     this.iam = new IAM(this);
     this.certificates = new Certificates(this);
     this.objectStorage = new ObjectStorage(this);
@@ -246,7 +253,7 @@ export class Pantech {
     let payload: BodyInit | undefined;
     if (req.rawBody !== undefined) {
       payload = req.rawBody as BodyInit;
-      if (!hasHeader(headers, "content-type")) {
+      if (!(req.rawBody instanceof FormData) && !hasHeader(headers, "content-type")) {
         headers["Content-Type"] = "application/octet-stream";
       }
     } else if (req.body !== undefined) {

@@ -6,6 +6,21 @@ until then.
 
 ## Unreleased
 
+## 0.8.0 (2026-11-29)
+
+- Serverless functions: `pantech.functions` covers every functions operation of the public API.
+  `list`, `create`, `get`, `update` (`auth`, `max_concurrency`) and `delete`; `deploy` for one
+  inline file and `deployZip` for a zip of a folder (multipart, dependencies installed at build),
+  both with environment variables and secrets; `invoke` (sent once, never retried);
+  `versions.list` and `versions.activate`; `keys.list`, `keys.create` and `keys.revoke`;
+  `invocations.list`, `invocations.listAll` and `invocations.get` for logs; `metrics.get`; and
+  `schedules.list`, `create`, `update` (pause and resume) and `delete`. Types such as `Function`,
+  `FunctionVersion`, `FunctionSchedule` and `FunctionInvokeResult` are exported, with
+  `FUNCTION_ZIP_MAX_BYTES`.
+- A request's `rawBody` may be a `FormData`, sent as multipart with fetch's own boundary.
+- `iam.MANAGED_POLICY_IDS` includes `pol_pantech_functions_admin`.
+- Types follow the latest spec, including dynamic IP's `fallback_policy` and `paused`.
+
 ## 0.7.1 (2026-11-28)
 
 - `iam.MANAGED_POLICY_IDS` and `ManagedPolicyId` include Pantech's six new managed policies:
