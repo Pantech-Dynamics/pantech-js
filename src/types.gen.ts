@@ -2457,7 +2457,7 @@ export interface paths {
      * Delete a function secret
      * @description Removes one secret. Functions stop getting it within about a minute, without a deploy.
      *
-     *     **Scope:** `write`.
+     *     **Scope:** `write` (an AI app's key also needs `delete`).
      */
     delete: operations["deleteFunctionSecret"];
     options?: never;
