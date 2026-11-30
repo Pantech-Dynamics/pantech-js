@@ -2296,6 +2296,8 @@ export interface paths {
      *
      *     Environment variables marked `secret` are stored encrypted and never returned: reading a version shows their names only.
      *
+     *     To change only settings, such as environment variables or memory, send `reuse_code: true` and no `source`: the new version runs the serving version's code. To keep a secret without sending its value again, send it with `secret` true, `keep` true and an empty `value`. Project secrets (`/function-secrets`) reach every function without a deploy.
+     *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns the version the first attempt created.
      *
      *     **Scope:** `write`.
@@ -2406,6 +2408,58 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/function-secrets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List function secrets
+     * @description The organization's function secrets: environment variables given to every function, by name, with a digest of each value (it changes when the value does) and when it last changed. Values are never returned.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listFunctionSecrets"];
+    /**
+     * Set function secrets
+     * @description Adds or replaces the secrets sent, all or none; secrets not sent stay as they are. Every function of the organization gets them as environment variables, without a deploy: running copies restart with the new values within about a minute. A function's own variable of the same name wins over a secret.
+     *
+     *     Names are letters, digits and underscores, not starting with a digit or `PANTECH_` (those are the built-in variables). Each value is at most 4 KiB; the organization has at most 100 secrets, 32 KiB in all. Values are stored encrypted and never shown again.
+     *
+     *     **Scope:** `write`.
+     */
+    put: operations["setFunctionSecrets"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/function-secrets/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a function secret
+     * @description Removes one secret. Functions stop getting it within about a minute, without a deploy.
+     *
+     *     **Scope:** `write` (an AI app's key also needs `delete`).
+     */
+    delete: operations["deleteFunctionSecret"];
     options?: never;
     head?: never;
     patch?: never;
@@ -7796,7 +7850,7 @@ export interface components {
        */
       code: string;
     };
-    /** @description A deploy of one inline file. */
+    /** @description A deploy of one inline file, or of new settings for the serving code (`reuse_code`). */
     DeployFunctionRequest: {
       /**
        * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
@@ -7822,9 +7876,11 @@ export interface components {
       /** @description How long one request may run. Left out, 30. */
       timeout_seconds?: number;
       /** @description Environment variables, at most 4 KiB in all. */
-      environment?: components["schemas"]["FunctionEnvironmentVariable"][];
-      /** @description The single source file. */
-      source: {
+      environment?: components["schemas"]["FunctionEnvironmentVariableInput"][];
+      /** @description Deploy the serving version's code again with these settings, such as new environment variables or memory, and leave out `source`. */
+      reuse_code?: boolean;
+      /** @description The single source file. Required unless `reuse_code` is true. */
+      source?: {
         /** @description The file's name, such as `index.mjs` or `main.py`, with no folders. */
         filename: string;
         /** @description The file's text, at most 256 KiB. */
@@ -7856,7 +7912,7 @@ export interface components {
       /** @description How long one request may run. Left out, 30. */
       timeout_seconds?: number;
       /** @description Environment variables, at most 4 KiB in all. */
-      environment?: components["schemas"]["FunctionEnvironmentVariable"][];
+      environment?: components["schemas"]["FunctionEnvironmentVariableInput"][];
     };
     /** @description A function: code that runs on each request to its URL. */
     Function: {
@@ -7866,8 +7922,10 @@ export interface components {
       name: string;
       /** @description The zone it runs in. */
       zone_id: string;
-      /** @description Where it answers: `https://<random>.fn.pantechdynamics.com`. */
+      /** @description Where it answers: the readable `https://<name>-<project code>.fn.pantechdynamics.com`, where the project code is the same for every function of the organization in the zone. A name over 54 characters leaves no room, and `url` is then `default_url`. */
       url: string;
+      /** @description Its random address, `https://<random>.fn.pantechdynamics.com`, which always answers too. */
+      default_url: string;
       /**
        * @description `key`: callers send one of its keys. `public`: anyone with the URL.
        * @enum {string}
@@ -7905,6 +7963,17 @@ export interface components {
       value: string;
       /** @description Stored encrypted and never returned. */
       secret: boolean;
+    };
+    /** @description An environment variable sent with a deploy. */
+    FunctionEnvironmentVariableInput: {
+      /** @description Letters, digits and underscores, not starting with a digit or `PANTECH_`. */
+      name: string;
+      /** @description The value. Empty for a kept secret. */
+      value: string;
+      /** @description Stored encrypted and never returned. */
+      secret?: boolean;
+      /** @description Keep this secret's value from the serving version instead of sending it again: send `secret` true and an empty `value`. */
+      keep?: boolean;
     };
     /** @description A bucket. */
     Bucket: {
@@ -8156,6 +8225,24 @@ export interface components {
     };
     FunctionKeyList: {
       data: components["schemas"]["FunctionKey"][];
+    };
+    /** @description A function secret: never its value. */
+    FunctionSecret: {
+      name: string;
+      /** @description The value's SHA-256, in hex. It changes when the value does. */
+      digest: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    FunctionSecretList: {
+      data: components["schemas"]["FunctionSecret"][];
+    };
+    SetFunctionSecretsRequest: {
+      secrets: {
+        /** @example STRIPE_SECRET_KEY */
+        name: string;
+        value: string;
+      }[];
     };
     /** @description An event accepted for a later run of the function. */
     FunctionAsyncInvocation: {
@@ -21089,6 +21176,7 @@ export interface operations {
       };
       /**
        * @description `FUNCTION_DELETED`: the function has been deleted.
+       *     `FUNCTION_NOTHING_TO_REUSE`: `reuse_code` or `keep` needs a version that is serving. Deploy code first.
        *     `IDEMPOTENCY_CONFLICT`: this `Idempotency-Key` was already used for a different request. Use a new key.
        *     `ACCOUNT_SUSPENDED`: the account has an overdue invoice. Pay it under Billing in the console, then try again.
        *     `ACCOUNT_NOT_ACTIVE`: billing setup is not finished. Finish it under Billing in the console, then try again.
@@ -21117,6 +21205,9 @@ export interface operations {
        *     `memory_mib` `INVALID`: use 128, 256, 512, 1024 or 2048.
        *     `timeout_seconds` `INVALID`: use 1 to 900.
        *     `environment` `INVALID`: names are letters, digits and underscores, not starting `PANTECH_`, with at most 4 KiB in all.
+       *     `environment` `INVALID_KEEP`: only a secret can be kept, sent with an empty `value`, and the serving version must have it.
+       *     `environment` `DUPLICATE`: each variable may be set once.
+       *     `reuse_code` `NOT_ALLOWED`: leave out `source` and the `code` part when reusing the serving code.
        *     `source` `INVALID_FUNCTION_SOURCE`: a file name with no folders, and content of at most 256 KiB.
        *     `code` `FUNCTION_CODE_REQUIRED`: send a zip as the `code` part, or a single file as `source`.
        *     `FUNCTION_CODE_INVALID`: the zip is not a zip of plain files and folders.
@@ -21619,6 +21710,184 @@ export interface operations {
        *     `QUOTA_UNAVAILABLE`: the request quota could not be checked. Retry shortly.
        */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listFunctionSecrets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The secrets, by name. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionSecretList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. This needs the `functions:Read` permission.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  setFunctionSecrets: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetFunctionSecretsRequest"];
+      };
+    };
+    responses: {
+      /** @description All the secrets, after the change. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FunctionSecretList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. This needs the `functions:ManageSecrets` permission.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_SECRETS_LIMIT_REACHED`: the organization would have more than 100 secrets, or over 32 KiB in all. Delete some first. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `secrets` `REQUIRED`: send at least one secret, each with a value.
+       *     `secrets` `INVALID`: names are letters, digits and underscores, not starting with a digit or `PANTECH_`, and values at most 4 KiB.
+       *     `secrets` `DUPLICATE`: a name is sent twice.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_SECRETS_UNAVAILABLE`: function secrets are not available right now. Retry shortly. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteFunctionSecret: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The secret's name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. This needs the `functions:DeleteSecret` permission.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `FUNCTION_SECRET_NOT_FOUND`: the organization has no secret with this name. */
+      404: {
         headers: {
           [name: string]: unknown;
         };

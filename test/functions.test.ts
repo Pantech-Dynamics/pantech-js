@@ -156,4 +156,34 @@ describe("functions", () => {
     expect(page.data).toHaveLength(1);
     expect(calls[2]?.url.searchParams.get("status")).toBe("failed");
   });
+
+  it("deploys new settings on the serving code, keeping a secret", async () => {
+    const { client, calls } = mockClient(() => json(202, deployment));
+    await client.functions.deploySettings("fn_1", {
+      runtime: "nodejs22",
+      memory_mib: 512,
+      environment: [{ name: "TOKEN", value: "", secret: true, keep: true }],
+    });
+    expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("POST /public/v1/functions/fn_1/deploy");
+    expect(calls[0]?.body).toEqual({
+      runtime: "nodejs22",
+      memory_mib: 512,
+      environment: [{ name: "TOKEN", value: "", secret: true, keep: true }],
+      reuse_code: true,
+    });
+  });
+
+  it("lists, sets and deletes function secrets", async () => {
+    const list = { data: [{ name: "STRIPE_KEY", digest: "ab", updated_at: "2026-11-30T09:00:00Z" }] };
+    const { client, calls } = mockClient((_, i) => (i === 2 ? new Response(null, { status: 204 }) : json(200, list)));
+    const got = await client.functions.secrets.list();
+    expect(got.data[0]?.name).toBe("STRIPE_KEY");
+    await client.functions.secrets.set([{ name: "STRIPE_KEY", value: "sk_live" }]);
+    expect(calls[1]?.method).toBe("PUT");
+    expect(calls[1]?.url.pathname).toBe("/public/v1/function-secrets");
+    expect(calls[1]?.body).toEqual({ secrets: [{ name: "STRIPE_KEY", value: "sk_live" }] });
+    expect(calls[1]?.headers.get("idempotency-key")).toBeTruthy();
+    await client.functions.secrets.delete("STRIPE_KEY");
+    expect(`${calls[2]?.method} ${calls[2]?.url.pathname}`).toBe("DELETE /public/v1/function-secrets/STRIPE_KEY");
+  });
 });
