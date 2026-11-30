@@ -9,7 +9,8 @@ export const FUNCTION_ZIP_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
  * Serverless functions: code that runs on each request to its own URL
- * (`https://<random>.fn.pantechdynamics.com`), on a schedule, or when invoked
+ * (`https://<name>-<project code>.fn.pantechdynamics.com`, with `default_url`
+ * as a second address), on a schedule, or when invoked
  * here. Create a function, then deploy a version of its code; each deploy is
  * a new numbered version, and an earlier one can be served again with
  * `versions.activate`.
@@ -27,6 +28,8 @@ export class Functions extends APIResource {
   readonly schedules: FunctionSchedules = new FunctionSchedules(this._client);
   /** Events handed to a function to run later, with retries. */
   readonly asyncInvocations: FunctionAsyncInvocations = new FunctionAsyncInvocations(this._client);
+  /** Secrets every function of the organization gets as environment variables, without a deploy. */
+  readonly secrets: FunctionSecrets = new FunctionSecrets(this._client);
 
   list(options?: RequestOptions): Promise<R<"listFunctions">> {
     return this._get("/functions", undefined, options);
@@ -59,6 +62,19 @@ export class Functions extends APIResource {
    */
   deploy(functionId: string, body: B<"deployFunction">, options?: RequestOptions): Promise<R<"deployFunction">> {
     return this._post(path`/functions/${functionId}/deploy`, body, options);
+  }
+
+  /**
+   * Builds a new version that runs the serving version's code with new
+   * settings, such as environment variables or memory (`reuse_code`). Keep a
+   * secret without sending it again with `{ name, value: "", secret: true, keep: true }`.
+   */
+  deploySettings(
+    functionId: string,
+    settings: DeployFunctionSettings,
+    options?: RequestOptions,
+  ): Promise<R<"deployFunction">> {
+    return this._post(path`/functions/${functionId}/deploy`, { ...settings, reuse_code: true }, options);
   }
 
   /**
@@ -234,5 +250,27 @@ export class FunctionSchedules extends APIResource {
   /** Deletes a schedule; it stops calling the function. */
   delete(functionId: string, scheduleId: string, options?: RequestOptions): Promise<R<"deleteFunctionSchedule">> {
     return this._delete(path`/functions/${functionId}/schedules/${scheduleId}`, options);
+  }
+}
+
+/**
+ * Function secrets: environment variables every function of the organization
+ * gets, changed without a deploy (running copies restart within about a
+ * minute). A function's own variable of the same name wins. Values are never
+ * returned: a secret is listed by name with a digest of its value.
+ */
+export class FunctionSecrets extends APIResource {
+  list(options?: RequestOptions): Promise<R<"listFunctionSecrets">> {
+    return this._get("/function-secrets", undefined, options);
+  }
+
+  /** Adds or replaces the secrets sent, all or none (at most 100, 4 KiB each, 32 KiB in all). Returns every secret. */
+  set(secrets: B<"setFunctionSecrets">["secrets"], options?: RequestOptions): Promise<R<"setFunctionSecrets">> {
+    return this._put("/function-secrets", { secrets }, options);
+  }
+
+  /** Removes one secret; functions stop getting it within about a minute. */
+  delete(name: string, options?: RequestOptions): Promise<R<"deleteFunctionSecret">> {
+    return this._delete(path`/function-secrets/${name}`, options);
   }
 }

@@ -6,6 +6,14 @@ until then.
 
 ## Unreleased
 
+## 0.11.0 (2026-11-30)
+
+- Function secrets: `functions.secrets.list()`, `set([{ name, value }])` and `delete(name)` for `/function-secrets`.
+  Every function of the organization gets them as environment variables, without a deploy; values are never returned.
+- `functions.deploySettings(functionId, settings)`: a new version on the serving code with new settings (`reuse_code`).
+  An environment entry with `keep: true` (and `secret: true`, empty `value`) keeps a secret from the serving version.
+- Functions carry `default_url`; `url` is now the readable `https://<name>-<project code>.fn.pantechdynamics.com`.
+
 ## 0.10.0 (2026-11-29)
 
 - Serverless functions, async invoke: `functions.asyncInvocations.create(functionId, event, { max_retries,

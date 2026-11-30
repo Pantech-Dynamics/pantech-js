@@ -299,6 +299,9 @@ const table: Record<string, Call> = {
   createFunctionSchedule: (c) => c.functions.schedules.create(X, B),
   updateFunctionSchedule: (c) => c.functions.schedules.update(X, Y, B),
   deleteFunctionSchedule: (c) => c.functions.schedules.delete(X, Y),
+  listFunctionSecrets: (c) => c.functions.secrets.list(),
+  setFunctionSecrets: (c) => c.functions.secrets.set([{ name: "A", value: "b" }]),
+  deleteFunctionSecret: (c) => c.functions.secrets.delete(X),
   // Container registry
   getRegistryNamespace: (c) => c.registry.namespace.get(),
   setRegistryNamespace: (c) => c.registry.namespace.set(B),
