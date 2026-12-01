@@ -11964,7 +11964,7 @@ export interface components {
       reason: string | null;
       invite_id: string | null;
     };
-    /** @description An AI migration proposal (docs ADR 0207). It only proposes; apply it to change the migration. */
+    /** @description An AI migration proposal. It only proposes; apply it to change the migration. */
     MigrationProposal: {
       /** @description `mpr_...` */
       id: string;
