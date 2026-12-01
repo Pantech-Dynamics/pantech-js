@@ -1,6 +1,6 @@
 import type { RequestOptions } from "../client.js";
-import { CloudFailedError } from "../errors.js";
-import type { CloudConnection, CloudFailure, CloudScan } from "../models.js";
+import { CloudFailedError, MigrationProposalFailedError } from "../errors.js";
+import type { CloudConnection, CloudFailure, CloudScan, MigrationProposal } from "../models.js";
 import { APIResource } from "../resource.js";
 import type {
   BodyOf as B,
@@ -15,6 +15,7 @@ import { poll, type WaitOptions } from "../wait.js";
 
 const CONNECTION_WAIT_MS = 10 * 60_000;
 const SCAN_WAIT_MS = 30 * 60_000;
+const PROPOSAL_WAIT_MS = 5 * 60_000;
 
 function cloudFailed(kind: "connection" | "scan", id: string, failure: CloudFailure, resource: unknown) {
   const detail = failure?.message ?? `The ${kind} failed.`;
@@ -198,6 +199,9 @@ export class CloudScans extends APIResource {
 }
 
 export class Migrations extends APIResource {
+  /** AI migration proposals: which items to move, onto which plan, in which wave, and which to leave behind. */
+  readonly proposals: MigrationProposals = new MigrationProposals(this._client);
+
   /** Your migration plans, newest first, without their items or estimate. */
   list(params: L<"listMigrations"> = {}, options?: RequestOptions): Promise<R<"listMigrations">> {
     return this._get("/migrations", params, options);
@@ -251,6 +255,75 @@ export class Migrations extends APIResource {
     options?: RequestOptions,
   ): Promise<R<"sendMigrationInvites">> {
     return this._post(path`/migrations/${migrationId}/invites`, body, options);
+  }
+}
+
+export class MigrationProposals extends APIResource {
+  /**
+   * Asks Pantech's migration planner to propose, item by item, which servers,
+   * databases and volumes to move, onto which Pantech plan, in which wave, and
+   * which to leave behind, with a safety summary, risks and questions to
+   * answer. It reads only sizes, instance types, regions, prices and
+   * Pantech's safety verdict, and changes nothing until `apply`. Answers
+   * `202` with the proposal `running`: follow it with `wait`. One proposal
+   * runs at a time per migration (`409 MIGRATION_PROPOSAL_RUNNING`). Owners
+   * and admins only. A repeated `idempotencyKey` returns the proposal it
+   * started.
+   */
+  create(migrationId: string, options?: RequestOptions): Promise<R<"createMigrationProposal">> {
+    return this._post(path`/migrations/${migrationId}/proposals`, undefined, options);
+  }
+
+  /** The migration's proposals, newest first. */
+  list(migrationId: string, options?: RequestOptions): Promise<R<"listMigrationProposals">> {
+    return this._get(path`/migrations/${migrationId}/proposals`, undefined, options);
+  }
+
+  /** One proposal. Read it until its `status` is no longer `running`, or use `wait`. */
+  get(migrationId: string, proposalId: string, options?: RequestOptions): Promise<R<"getMigrationProposal">> {
+    return this._get(path`/migrations/${migrationId}/proposals/${proposalId}`, undefined, options);
+  }
+
+  /**
+   * Writes a `proposed` proposal's choices to its migration: each item it
+   * moves gets its proposed plan (and is included again if it was excluded),
+   * each item it leaves behind is excluded. Nothing is created or moved. A
+   * `held` proposal answers `409 MIGRATION_PROPOSAL_HELD`; one made before the
+   * migration changed, `409 MIGRATION_PROPOSAL_STALE`. Safe to repeat.
+   */
+  apply(migrationId: string, proposalId: string, options?: RequestOptions): Promise<R<"applyMigrationProposal">> {
+    return this._post(path`/migrations/${migrationId}/proposals/${proposalId}/apply`, undefined, options);
+  }
+
+  /**
+   * Polls the proposal until it is no longer `running` and resolves with it:
+   * `proposed` (apply it), `held` (the migration needs a review by Pantech
+   * first) or `applied`. A `failed` one rejects with
+   * MigrationProposalFailedError, whose `code` is its `failure_code`. Default
+   * timeout 5 minutes, polling every 3 seconds; proposals take at most about
+   * 90 seconds.
+   */
+  wait(
+    migrationId: string,
+    proposalId: string,
+    options: WaitOptions<MigrationProposal> = {},
+  ): Promise<MigrationProposal> {
+    return poll(
+      () => this.get(migrationId, proposalId, { signal: options.signal }),
+      (p) => {
+        if (p.status === "failed") {
+          const code = p.failure_code ?? undefined;
+          throw new MigrationProposalFailedError(
+            code ? `Migration proposal ${p.id} failed (${code}).` : `Migration proposal ${p.id} failed.`,
+            p,
+            { code },
+          );
+        }
+        return p.status !== "running";
+      },
+      `Migration proposal ${proposalId}`,
+      { timeoutMs: PROPOSAL_WAIT_MS, pollIntervalMs: 3_000, ...options },
+    );
   }
 }
 

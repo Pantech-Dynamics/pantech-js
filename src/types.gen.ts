@@ -146,6 +146,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/billing/focus": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Export billed costs as FOCUS
+     * @description Your organization's billed charges for one calendar month as [FinOps FOCUS 1.2](https://focus.finops.org) rows, ready to load into any FOCUS-aware cost tool.
+     *
+     *     A month holds every invoice whose billing period starts in it, plus purchases paid from credit (such as domain registrations) and refunds made in it. Each invoice line is one row; credits are `ChargeCategory` `Credit`, adjustments `Adjustment`, and each invoice's VAT is one `Tax` row. Refunds are `ChargeClass` `Correction`. Amounts are exactly what was billed, in your billing currency, as decimals in the major unit (`12.50`). `ProviderName`, `PublisherName` and `InvoiceIssuerName` are `Pantech`. The current month holds what has been billed so far, so it is usually empty until its invoice is issued.
+     *
+     *     CSV by default: the header row is the FOCUS columns in specification order, and a column that does not apply is an empty field. With `format=json` (or `Accept: application/json`), the same rows as objects keyed by column, with empty columns left out.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getFocusExport"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/database-engines": {
     parameters: {
       query?: never;
@@ -2851,6 +2877,28 @@ export interface paths {
      *     **Scope:** `read`.
      */
     get: operations["getInstanceMetrics"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get instance access sources
+     * @description Who connected to the instance's SSH (port 22) and RDP (port 3389) ports over the last seven days, one row per source address and port, the most frequent first (at most 200). Recorded from connection metadata on the host — addresses, ports and counts, never what a connection carried. `available` is false where these records are not collected; `sources` is empty until the first hour is reported. `country` and `network` are null until location data is available.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getInstanceAccess"];
     put?: never;
     post?: never;
     delete?: never;
@@ -5737,6 +5785,82 @@ export interface paths {
      *     **Scope:** `write`.
      */
     post: operations["sendMigrationInvites"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/migrations/{migration_id}/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a migration's proposals
+     * @description The migration's proposals, newest first.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listMigrationProposals"];
+    put?: never;
+    /**
+     * Ask for an AI migration proposal
+     * @description Asks Pantech's migration planner to propose, item by item, which servers, databases and volumes to move, onto which Pantech plan, in which wave, and which to leave behind, with a plain-language safety summary, risks and questions to answer. The planner reads only sizes, instance types, regions, prices and Pantech's safety verdict; nothing is changed until the proposal is applied. It works in the background (at most about 90 seconds): the proposal comes back `running`; read it until it is `proposed`, `held` (the migration needs a review by Pantech first; it cannot be applied) or `failed`. Savings are Pantech's own arithmetic from list and plan prices, in USD minor units. One proposal runs at a time per migration, and a migration keeps at most 20. Owners and admins only.
+     *
+     *     **Idempotency:** a repeated `Idempotency-Key` returns the proposal it started.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createMigrationProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/migrations/{migration_id}/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a migration proposal
+     * @description One proposal. Read it until its `status` is no longer `running`.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getMigrationProposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/migrations/{migration_id}/proposals/{proposal_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Apply a migration proposal
+     * @description Writes a `proposed` proposal's choices to its migration: each item it moves gets its proposed plan (and is included again if it was excluded), each item it leaves behind is excluded. The proposal is checked again against the migration as it is now, and each change is the same edit as `PATCH /public/v1/migrations/{migration_id}/items`. Nothing is created or moved. Owners and admins only.
+     *
+     *     **Idempotency:** safe to repeat: applying an applied proposal changes nothing.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["applyMigrationProposal"];
     delete?: never;
     options?: never;
     head?: never;
@@ -9967,6 +10091,38 @@ export interface components {
         } | null;
       };
     };
+    InstanceAccess: {
+      /** @description How many days the sources cover: 7. */
+      window_days: number;
+      /** @description False where access records are not collected for this instance's host. */
+      available: boolean;
+      /** @description Start of the window (RFC 3339); null when not available. */
+      since: string | null;
+      /** @description End of the window (RFC 3339); null when not available. */
+      until: string | null;
+      /** @description One row per source address and port, the most frequent first, at most 200. */
+      sources: {
+        /** @description The source address. */
+        ip: string;
+        /** @description 22 or 3389. */
+        port: number;
+        /**
+         * @description `ssh` for port 22, `rdp` for port 3389.
+         * @enum {string}
+         */
+        service: "ssh" | "rdp";
+        /** @description Connections the source opened in the window. */
+        count: number;
+        /** @description Start of the first hour the source was seen in (RFC 3339). */
+        first_seen: string;
+        /** @description Start of the latest hour the source was seen in (RFC 3339). */
+        last_seen: string;
+        /** @description ISO 3166-1 alpha-2 country of the address; null until location data is available. */
+        country: string | null;
+        /** @description The network that announces the address; null until location data is available. */
+        network: string | null;
+      }[];
+    };
     MetricsSeries: {
       /**
        * @description The window the points cover: `1h`, `24h`, `7d` or `30d`.
@@ -10828,6 +10984,19 @@ export interface components {
       /** @description The size of the PDF. */
       pdf_bytes: number;
     };
+    /** @description A month's billed charges as FinOps FOCUS 1.2 rows. */
+    FocusExport: {
+      /** @description `YYYY-MM`. */
+      month: string;
+      /** @description The FOCUS version the rows follow, `1.2`. */
+      focus_version: string;
+      /** @description The FOCUS columns, in specification order. */
+      columns: string[];
+      /** @description One object per row, keyed by FOCUS column; a column that does not apply is left out. Every value is a string; amounts are decimals in the major unit. */
+      rows: {
+        [key: string]: string;
+      }[];
+    };
     ReceiptList: {
       data: components["schemas"]["Receipt"][];
       /** @description Pass as `cursor` for the next page; null on the last page. */
@@ -11375,6 +11544,38 @@ export interface components {
       month: string;
       amount_minor: number;
     };
+    /** @description The server's CPU, network and disk use over the last `window_days`, read from the source cloud's own monitoring (CloudWatch, Azure Monitor, Cloud Monitoring, or the provider's metrics API through your agent). Nothing enters the server. Null when the source did not report it; the scan's `warnings` then carry `usage_unavailable:<reason>`. A figure the source does not report is null, never estimated. */
+    CloudInstanceUsage: {
+      /** @description The window asked for (14; 1 for Linode, whose API keeps a day). */
+      window_days: number;
+      /** @description Data points behind the figures. */
+      samples: number;
+      /** @description Average CPU over the window, 0-100 of the whole server. */
+      cpu_average_percent: number | null;
+      /** @description 95th percentile of the CPU samples (hourly where the source allows), 0-100. */
+      cpu_p95_percent: number | null;
+      /** @description Bytes sent per day, averaged over the days with data. */
+      network_out_bytes_per_day: number | null;
+      network_in_bytes_per_day: number | null;
+      disk_read_bytes_per_day: number | null;
+      disk_write_bytes_per_day: number | null;
+      /** @description `cloudwatch`, `azure_monitor`, `gcp_monitoring`, or the agent provider's slug (`digitalocean`, `hetzner`, `linode`, `vultr`). */
+      source: string;
+    } | null;
+    /** @description The source cloud's own security findings on the scanned servers (AWS GuardDuty): finding types and counts only. Null when they were not read; `warnings` then say why (`security_findings_unavailable:not_enabled` or `:permission_denied`). */
+    CloudSecurityFindings: {
+      /** @enum {string} */
+      source: "guardduty";
+      /** @description Crypto mining (`CryptoCurrency:*`), backdoor (`Backdoor:*`) and trojan (`Trojan:*`) finding types only. */
+      findings: {
+        /** @example CryptoCurrency:EC2/BitcoinTool.B!DNS */
+        type: string;
+        /** @description Findings of this type. */
+        count: number;
+        /** @description Scanned servers they were reported on. */
+        instances: number;
+      }[];
+    } | null;
     /** @description The source account's whole bill, every service. */
     CloudCost: {
       currency: string;
@@ -11407,10 +11608,11 @@ export interface components {
       regions: string[];
       counts: components["schemas"]["CloudScanCounts"];
       cost: components["schemas"]["CloudCost"];
-      /** @description Parts not read, e.g. `cost_unavailable` or `region_denied:eu-south-1`. */
+      /** @description Parts not read, e.g. `cost_unavailable`, `region_denied:eu-south-1` or `usage_unavailable:permission_denied` (usage reasons: `permission_denied`, `not_supported`, `provider_error`, `rate_limited`, `truncated`). */
       warnings: string[];
       /** @description Kinds cut at 2,000 items. */
       truncated: string[];
+      security_findings: components["schemas"]["CloudSecurityFindings"];
       inventory: components["schemas"]["CloudInventory"];
     };
     CloudScanList: {
@@ -11614,6 +11816,7 @@ export interface components {
         key_name: string | null;
         /** Format: date-time */
         launched_at: string | null;
+        usage: components["schemas"]["CloudInstanceUsage"];
       }[];
       volumes: {
         id: string;
@@ -11761,6 +11964,65 @@ export interface components {
       reason: string | null;
       invite_id: string | null;
     };
+    /** @description An AI migration proposal (docs ADR 0207). It only proposes; apply it to change the migration. */
+    MigrationProposal: {
+      /** @description `mpr_...` */
+      id: string;
+      migration_id: string;
+      /**
+       * @description `held`: the migration needs a review by Pantech before the proposal can be applied.
+       * @enum {string}
+       */
+      status: "running" | "proposed" | "held" | "failed" | "applied";
+      /** @description Why a `failed` proposal stopped: `round_limit`, `time_limit`, `model_unavailable`, `invalid_proposal` or `interrupted`; null otherwise. */
+      failure_code: string | null;
+      /** @description The model that made the proposal. */
+      model: string;
+      /**
+       * @description Pantech's safety verdict on the source estate when the proposal was made.
+       * @enum {string}
+       */
+      safety_level: "safe" | "review" | "high" | "unknown";
+      rounds: number;
+      input_tokens: number;
+      output_tokens: number;
+      proposal: components["schemas"]["MigrationProposalPlan"];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      completed_at: string | null;
+      /** Format: date-time */
+      applied_at: string | null;
+    };
+    /** @description The validated proposal; null while running or after a failure. */
+    MigrationProposalPlan: {
+      items: components["schemas"]["MigrationProposalItem"][];
+      safety_summary: string;
+      risks: string[];
+      customer_questions: string[];
+      /** @description Sum of the items' savings, minor units of `currency`. */
+      total_monthly_saving_minor: number;
+      /** @enum {string} */
+      currency: "USD";
+    } | null;
+    MigrationProposalItem: {
+      /** @description The migration item's key. */
+      item_key: string;
+      /** @enum {string} */
+      action: "move" | "leave_behind";
+      /** @description An active Pantech plan for a moved server or database; null otherwise. */
+      pantech_plan_slug: string | null;
+      /** @description Move order, 1 first; 0 for an item left behind. */
+      wave: number;
+      downtime_note: string;
+      /** @description List price at the source minus the Pantech plan's price (the whole list price for an item left behind), USD minor units a month; 0 when either price is unknown, negative when Pantech costs more. */
+      monthly_saving_minor: number;
+    };
+    MigrationProposalList: {
+      data: components["schemas"]["MigrationProposal"][];
+      /** @description Always null: this list is returned whole. */
+      next_cursor: string | null;
+    };
     MigrationInvites: {
       results: components["schemas"]["MigrationInviteResult"][];
       migration: components["schemas"]["Migration"];
@@ -11906,6 +12168,14 @@ export interface components {
        * @enum {string}
        */
       source_scope: "whole_account";
+      /** @description True when every planned server's source machine was priced at its provider's public on-demand list price. */
+      source_list_priced: boolean;
+      /** @description The planned servers' source machines at their provider's public on-demand list price, in USD cents over a 730-hour month. Null unless source_list_priced. Useful where the source's own bill cannot be read. */
+      source_list_monthly_minor: number | null;
+      /** @description Planned servers considered for the list price. */
+      source_list_servers: number;
+      /** @description Planned servers with no list price (an unsupported provider or an unknown machine type); they are never estimated. */
+      source_list_unpriced: number;
     } | null;
     MigrationSummary: {
       planned: number;
@@ -11915,6 +12185,21 @@ export interface components {
       by_kind: {
         [key: string]: number;
       };
+    };
+    /** @description One thing about the scanned resources that asked for a review, in neutral words. */
+    MigrationRiskReason: {
+      /**
+       * @description `gpu_instances`, `identical_large_fleet`, `high_total_vcpu`, `new_source_account` or `new_organization`. New codes may be added.
+       * @example gpu_instances
+       */
+      code: string;
+      /**
+       * @description Safe to show as is.
+       * @example The plan includes GPU or accelerator servers.
+       */
+      message: string;
+      /** @description The figure behind it: servers, vCPUs, or the account's age in days. */
+      count: number;
     };
     Migration: {
       /** @example mig_06gk3x9tq7m2v8r4y1c5d0zp8w */
@@ -11937,6 +12222,18 @@ export interface components {
       created_at: string;
       /** Format: date-time */
       updated_at: string;
+      /**
+       * @description What Pantech's automatic review of the scanned resources found. `review` and `high` hold the plan for a short review by Pantech before any move starts. Null for a plan made before plans were reviewed.
+       * @enum {string|null}
+       */
+      risk_level: "safe" | "review" | "high" | null;
+      /** @description What asked for a review, heaviest first. Empty for a safe plan. */
+      risk_reasons: components["schemas"]["MigrationRiskReason"][];
+      /**
+       * @description `not_required` (moves start freely), `pending` (Pantech is reviewing the plan; moves answer `409 MIGRATION_REVIEW_REQUIRED` until it is approved, and the plan's creator is emailed the decision), `approved`, or `rejected` (moves answer `409 MIGRATION_REVIEW_REJECTED`).
+       * @enum {string}
+       */
+      review_status: "not_required" | "pending" | "approved" | "rejected";
     };
     MigrationList: {
       data: components["schemas"]["Migration"][];
@@ -13570,6 +13867,69 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       *     `BILLING_UNAVAILABLE`: billing is not answering right now. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getFocusExport: {
+    parameters: {
+      query: {
+        /** @description The calendar month, `YYYY-MM`, in UTC. Not in the future. */
+        month: string;
+        /** @description `csv` (the default) or `json`. */
+        format?: "json" | "csv";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The month's FOCUS rows. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description `attachment; filename="pantech-focus-2026-11.csv"` (`.json` for JSON). */
+          "Content-Disposition"?: string;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FocusExport"];
+          "text/csv": string;
+        };
+      };
+      /**
+       * @description `INVALID_MONTH`: `month` is missing, not `YYYY-MM`, or in the future.
+       *     `INVALID_FORMAT`: `format` is not `csv` or `json`.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
       429: components["responses"]["RateLimited"];
       /**
        * @description `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
@@ -23445,6 +23805,50 @@ export interface operations {
        *     `interval` `INVALID_METRIC_INTERVAL`: use `1h`, `24h`, `7d` or `30d`.
        */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getInstanceAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The resource's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The access sources. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceAccess"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `RESOURCE_NOT_FOUND`: no instance with this id in your organization, or the id is not a instance id (`vm_…`). Check the id. */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -34313,7 +34717,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `COPY_ACCESS_NOT_READY`: grant and verify copy access to this bucket first. `BUCKET_IMPORT_IN_PROGRESS`: the bucket is already being copied. `BUCKET_NAME_TAKEN`: a bucket with that name exists. `CLOUD_CONNECTION_NOT_CONNECTED`, `CLOUD_CONNECTION_VERIFYING` or `IDEMPOTENCY_CONFLICT`. */
+      /** @description `COPY_ACCESS_NOT_READY`: grant and verify copy access to this bucket first. `BUCKET_IMPORT_IN_PROGRESS`: the bucket is already being copied. `BUCKET_NAME_TAKEN`: a bucket with that name exists. `CLOUD_CONNECTION_NOT_CONNECTED`, `CLOUD_CONNECTION_VERIFYING` or `IDEMPOTENCY_CONFLICT`. `MIGRATION_REVIEW_REQUIRED` or `MIGRATION_REVIEW_REJECTED`: the plan (`migration_id`, or the connection's latest plan when none is named) is being reviewed by Pantech, or was not approved. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -34767,6 +35171,252 @@ export interface operations {
       };
     };
   };
+  listMigrationProposals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        migration_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proposals. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MigrationProposalList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `MIGRATION_NOT_FOUND`: no migration with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `MIGRATE_UNAVAILABLE`: Pantech Migrate is not available on this deployment yet. Try again later.
+       *     `MIGRATE_PLANNER_UNAVAILABLE`: the migration planner is not configured on this deployment. Plan by hand, or try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createMigrationProposal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        migration_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proposal, running. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MigrationProposal"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `MIGRATION_NOT_FOUND`: no migration with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `MIGRATION_PROPOSAL_RUNNING`: a proposal for this migration is still being made. `IDEMPOTENCY_CONFLICT`: this key was used for another migration. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `MIGRATE_UNAVAILABLE`: Pantech Migrate is not available on this deployment yet. Try again later.
+       *     `MIGRATE_PLANNER_UNAVAILABLE`: the migration planner is not configured on this deployment. Plan by hand, or try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getMigrationProposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        migration_id: string;
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proposal. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MigrationProposal"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `MIGRATION_NOT_FOUND` or `MIGRATION_PROPOSAL_NOT_FOUND`: no such migration, or no proposal with this id for it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `MIGRATE_UNAVAILABLE`: Pantech Migrate is not available on this deployment yet. Try again later.
+       *     `MIGRATE_PLANNER_UNAVAILABLE`: the migration planner is not configured on this deployment. Plan by hand, or try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  applyMigrationProposal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        migration_id: string;
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proposal, applied. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MigrationProposal"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `MIGRATION_NOT_FOUND` or `MIGRATION_PROPOSAL_NOT_FOUND`: no such migration, or no proposal with this id for it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `MIGRATION_PROPOSAL_HELD`: the migration needs a review by Pantech first. `MIGRATION_PROPOSAL_NOT_APPLICABLE`: the proposal is still running or failed. `MIGRATION_PROPOSAL_STALE`: the migration changed since; ask for a new proposal. `CONFLICT`: the migration changed at the same time; retry. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `MIGRATE_UNAVAILABLE`: Pantech Migrate is not available on this deployment yet. Try again later.
+       *     `MIGRATE_PLANNER_UNAVAILABLE`: the migration planner is not configured on this deployment. Plan by hand, or try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   startDatabaseImport: {
     parameters: {
       query?: never;
@@ -34813,7 +35463,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `DATABASE_IMPORT_DESTINATION_IN_USE`: the database already has an import in progress. `DATABASE_IMPORT_ITEM_NOT_IMPORTABLE`: the item is excluded or its engine is not offered. `IDEMPOTENCY_CONFLICT`: the key was used for a different request. */
+      /** @description `DATABASE_IMPORT_DESTINATION_IN_USE`: the database already has an import in progress. `DATABASE_IMPORT_ITEM_NOT_IMPORTABLE`: the item is excluded or its engine is not offered. `IDEMPOTENCY_CONFLICT`: the key was used for a different request. `MIGRATION_REVIEW_REQUIRED`: Pantech is reviewing the plan before moves start; its creator is emailed when it is approved. `MIGRATION_REVIEW_REJECTED`: Pantech did not approve moves from this plan. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -35262,7 +35912,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `KUBERNETES_CLUSTER_NOT_RUNNING`, `KUBERNETES_MOVE_CLUSTER_BUSY`, `IDEMPOTENCY_CONFLICT`. */
+      /** @description `KUBERNETES_CLUSTER_NOT_RUNNING`, `KUBERNETES_MOVE_CLUSTER_BUSY`, `IDEMPOTENCY_CONFLICT`. `MIGRATION_REVIEW_REQUIRED`: Pantech is reviewing the plan before moves start; its creator is emailed when it is approved. `MIGRATION_REVIEW_REJECTED`: Pantech did not approve moves from this plan. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -39951,7 +40601,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `SERVER_COPY_IN_PROGRESS`: this server already has a copy in progress. `IDEMPOTENCY_CONFLICT`: this Idempotency-Key was used for another request. */
+      /** @description `SERVER_COPY_IN_PROGRESS`: this server already has a copy in progress. `IDEMPOTENCY_CONFLICT`: this Idempotency-Key was used for another request. `MIGRATION_REVIEW_REQUIRED`: Pantech is reviewing the plan before moves start; its creator is emailed when it is approved. `MIGRATION_REVIEW_REJECTED`: Pantech did not approve moves from this plan. */
       409: {
         headers: {
           [name: string]: unknown;

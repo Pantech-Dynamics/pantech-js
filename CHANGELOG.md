@@ -6,6 +6,26 @@ until then.
 
 ## Unreleased
 
+## 0.12.0 (2026-12-01)
+
+- AI migration proposals: `migrate.migrations.proposals.create(migrationId)`, `list`, `get`, `apply` and
+  `wait(migrationId, proposalId)`, which polls until the proposal is no longer `running` and rejects with the new
+  `MigrationProposalFailedError` when it failed. Types `MigrationProposal`, `MigrationProposalPlan`,
+  `MigrationProposalItem`.
+- Migration review: plans carry `risk_level`, `risk_reasons` (`MigrationRiskReason`) and `review_status`; moves from a
+  plan under review answer `409 MIGRATION_REVIEW_REQUIRED` or `MIGRATION_REVIEW_REJECTED`.
+- Migration estimates carry `source_list_priced`, `source_list_monthly_minor`, `source_list_servers` and
+  `source_list_unpriced`: the planned servers at their provider's public list price.
+- Scans carry `security_findings` (`CloudSecurityFindings`) and each inventory server its `usage`
+  (`CloudInstanceUsage`: CPU average and p95, network and disk bytes per day).
+- `instances.access(instanceId)`: SSH and RDP sources of the last seven days (`InstanceAccess`).
+- FOCUS billing export: `billing.focus.get(month)` (parsed rows, `FocusExport`) and `billing.focus.csv(month)` (the raw
+  CSV).
+- `MIGRATE_ERROR_CODES` (with `MIGRATE_PLANNER_UNAVAILABLE`, `MIGRATION_PROPOSAL_HELD` and the review codes) and
+  `BILLING_ERROR_CODES` (`INVALID_MONTH`, `INVALID_FORMAT`, `BILLING_UNAVAILABLE`), both accepted by `isPantechError`.
+- `examples/migrate-from-aws.ts` prints the list price and review status, and with `PANTECH_PROPOSE=1` an AI proposal.
+- The vendored spec follows the current public API.
+
 ## 0.11.0 (2026-11-30)
 
 - Function secrets: `functions.secrets.list()`, `set([{ name, value }])` and `delete(name)` for `/function-secrets`.

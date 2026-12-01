@@ -7,7 +7,8 @@
 // the stack, then paste its RoleArn output when asked, or set
 // PANTECH_ROLE_ARN up front. No AWS access keys are ever sent. Planning
 // creates nothing on Pantech; set PANTECH_REGION to plan for a region other
-// than the first.
+// than the first. Set PANTECH_PROPOSE=1 to also ask Pantech's AI planner which
+// servers to move, onto which plan and in which wave (printed, not applied).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -90,6 +91,44 @@ try {
         `AWS: ${money(estimate.source_monthly_minor, estimate.source_currency)} a month, ` +
           `the whole bill averaged over ${estimate.source_months} months`,
       );
+    }
+    if (estimate.source_list_priced) {
+      console.log(
+        `AWS list price of the planned servers: ${money(estimate.source_list_monthly_minor, "USD")} a month ` +
+          `(${estimate.source_list_servers} servers)`,
+      );
+    } else if (estimate.source_list_unpriced > 0) {
+      console.log(`  ${estimate.source_list_unpriced} planned servers have no public list price`);
+    }
+  }
+
+  // Plans with a risk level of review or high wait for a short review by
+  // Pantech before any move starts; the plan's creator is emailed.
+  if (plan.review_status === "pending") {
+    console.log("\nPantech is reviewing this plan before moves can start:");
+    for (const reason of plan.risk_reasons) console.log(`  ${reason.message}`);
+  }
+
+  // Optionally ask the AI planner. It only proposes; proposals.apply writes
+  // its choices to the plan.
+  if (process.env.PANTECH_PROPOSE) {
+    const started = await client.migrate.migrations.proposals.create(plan.id);
+    const proposal = await client.migrate.migrations.proposals.wait(plan.id, started.id);
+    if (proposal.status === "held") console.log("\nThe proposal is held until Pantech has reviewed the plan.");
+    const p = proposal.proposal;
+    if (p) {
+      console.log(
+        `\nProposal ${proposal.id} (${proposal.status}): saves ${money(p.total_monthly_saving_minor, p.currency)} a month`,
+      );
+      console.log(p.safety_summary);
+      for (const item of p.items) {
+        console.log(
+          item.action === "move"
+            ? `  wave ${item.wave}: move ${item.item_key} onto ${item.pantech_plan_slug}`
+            : `  leave ${item.item_key} behind`,
+        );
+      }
+      for (const q of p.customer_questions) console.log(`  question: ${q}`);
     }
   }
 

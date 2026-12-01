@@ -123,6 +123,18 @@ export class Instances extends APIResource {
     return this._get(path`/instances/${instanceId}/usage`, undefined, options);
   }
 
+  /**
+   * Who connected to the instance's SSH (22) and RDP (3389) ports over the
+   * last seven days: one row per source address and port, the most frequent
+   * first, at most 200. Recorded from connection metadata on the host
+   * (addresses, ports and counts, never what a connection carried).
+   * `available` is false where these records are not collected; `sources` is
+   * empty until the first hour is reported.
+   */
+  access(instanceId: string, options?: RequestOptions): Promise<R<"getInstanceAccess">> {
+    return this._get(path`/instances/${instanceId}/access`, undefined, options);
+  }
+
   /** One page of the volumes attached to the instance. */
   listVolumes(
     instanceId: string,
