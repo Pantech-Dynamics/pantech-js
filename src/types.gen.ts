@@ -12992,8 +12992,10 @@ export interface components {
       description: string;
       /** @description What the action is on; empty for an account-wide action such as `billing:BuyCredit`. */
       resource_types: string[];
-      /** @description The action only reads. A `read` key may call it, and the `read` member baseline grants it (except `iam:Read`). */
+      /** @description The action only reads. A `read` key may call it, and the `read` member baseline grants it (except `iam:Read` and the managers-only actions). */
       read: boolean;
+      /** @description Only owners and admins may hold the action (`members:ReadSignIns`). A policy can deny it to an admin but never grant it to a member. */
+      managers_only?: boolean;
     };
     IamActionList: {
       data: components["schemas"]["IamAction"][];
