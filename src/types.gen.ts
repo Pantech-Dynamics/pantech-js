@@ -12189,7 +12189,7 @@ export interface components {
     /** @description One thing about the scanned resources that asked for a review, in neutral words. */
     MigrationRiskReason: {
       /**
-       * @description `gpu_instances`, `identical_large_fleet`, `high_total_vcpu`, `new_source_account` or `new_organization`. New codes may be added.
+       * @description `gpu_instances`, `identical_large_fleet`, `high_total_vcpu`, `sustained_cpu_low_disk`, `high_outbound_traffic`, `crypto_mining_findings`, `compromise_findings`, `new_source_account` or `new_organization`. New codes may be added.
        * @example gpu_instances
        */
       code: string;
@@ -35258,7 +35258,18 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      403: components["responses"]["Forbidden"];
+      /**
+       * @description `INSUFFICIENT_SCOPE` or `FORBIDDEN`: the key may not do this (see the shared Forbidden response).
+       *     `MIGRATION_PROPOSAL_LIMIT_REACHED`: this migration already has 20 proposals.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       /** @description `MIGRATION_NOT_FOUND`: no migration with this id exists in your organization. */
       404: {
         headers: {
