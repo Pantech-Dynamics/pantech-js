@@ -204,6 +204,20 @@ export class CertificateFailedError extends PantechError {
     this.certificate = certificate;
   }
 }
+/**
+ * An AI migration proposal the SDK waited for ended `failed`. `code` is its
+ * `failure_code`: `round_limit`, `time_limit`, `model_unavailable`,
+ * `invalid_proposal` or `interrupted`. Ask for a new proposal, or plan by hand.
+ */
+export class MigrationProposalFailedError extends PantechError {
+  override name = "MigrationProposalFailedError";
+  /** The failed proposal, as the API returned it. */
+  readonly proposal: unknown;
+  constructor(message: string, proposal: unknown, init: PantechErrorInit = {}) {
+    super(message, init);
+    this.proposal = proposal;
+  }
+}
 /** Waiting for an operation, order or change took longer than `timeoutMs`. */
 export class WaitTimeoutError extends PantechError {
   override name = "WaitTimeoutError";
@@ -314,10 +328,42 @@ export const CERTIFICATE_ERROR_CODES = [
 ] as const;
 export type CertificateErrorCode = (typeof CERTIFICATE_ERROR_CODES)[number];
 
+/**
+ * The problem `code`s of Migrate's review gate and AI migration proposals.
+ * `MIGRATION_REVIEW_REQUIRED` (Pantech is reviewing the plan; its creator is
+ * emailed when it is approved) and `MIGRATION_REVIEW_REJECTED` answer every
+ * move from a plan held for review.
+ */
+export const MIGRATE_ERROR_CODES = [
+  "MIGRATE_UNAVAILABLE",
+  "MIGRATE_PLANNER_UNAVAILABLE",
+  "MIGRATION_NOT_FOUND",
+  "MIGRATION_REVIEW_REQUIRED",
+  "MIGRATION_REVIEW_REJECTED",
+  "MIGRATION_PROPOSAL_NOT_FOUND",
+  "MIGRATION_PROPOSAL_RUNNING",
+  "MIGRATION_PROPOSAL_HELD",
+  "MIGRATION_PROPOSAL_NOT_APPLICABLE",
+  "MIGRATION_PROPOSAL_STALE",
+] as const;
+export type MigrateErrorCode = (typeof MIGRATE_ERROR_CODES)[number];
+
+/** The problem `code`s of the FOCUS billing export. */
+export const BILLING_ERROR_CODES = ["INVALID_MONTH", "INVALID_FORMAT", "BILLING_UNAVAILABLE"] as const;
+export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];
+
 /** True when `err` is a PantechError, and, if `code` is given, carries that code. */
 export function isPantechError(
   err: unknown,
-  code?: DNSErrorCode | DomainErrorCode | RegistryErrorCode | IamErrorCode | CertificateErrorCode | (string & {}),
+  code?:
+    | DNSErrorCode
+    | DomainErrorCode
+    | RegistryErrorCode
+    | IamErrorCode
+    | CertificateErrorCode
+    | MigrateErrorCode
+    | BillingErrorCode
+    | (string & {}),
 ): err is PantechError {
   return err instanceof PantechError && (code === undefined || err.code === code);
 }

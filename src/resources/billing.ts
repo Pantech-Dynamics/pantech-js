@@ -7,6 +7,36 @@ import { path } from "../util.js";
 export class Billing extends APIResource {
   readonly credit: Credit = new Credit(this._client);
   readonly receipts: Receipts = new Receipts(this._client);
+  /** Billed charges as FinOps FOCUS 1.2 rows, for any FOCUS-aware cost tool. */
+  readonly focus: FocusExports = new FocusExports(this._client);
+}
+
+export class FocusExports extends APIResource {
+  /**
+   * A calendar month's billed charges as FOCUS 1.2 rows: `month` is
+   * `YYYY-MM` in UTC, not in the future (`400 INVALID_MONTH` otherwise). Each
+   * row is keyed by FOCUS column, a column that does not apply is left out,
+   * and every value is a string; amounts are decimals in the major unit of
+   * your billing currency (`"12.50"`). The current month holds what has been
+   * billed so far.
+   */
+  get(month: string, options?: RequestOptions): Promise<R<"getFocusExport">> {
+    return this._get("/billing/focus", { month, format: "json" }, options);
+  }
+
+  /**
+   * The same month as FOCUS CSV, ready to load into a cost tool: the header
+   * row is the FOCUS columns in specification order, and a column that does
+   * not apply is an empty field.
+   */
+  csv(month: string, options?: RequestOptions): Promise<string> {
+    return this._request(
+      "GET",
+      "/billing/focus",
+      { query: { month, format: "csv" }, responseType: "text" },
+      { ...options, headers: { Accept: "text/csv", ...options?.headers } },
+    );
+  }
 }
 
 export class Credit extends APIResource {

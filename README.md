@@ -66,7 +66,7 @@ Every method takes per-call options last: `{ signal, timeout, maxRetries, idempo
 |---|---|
 | Account | `me.get()`, `me.revoke()` |
 | Catalogue | `regions.list()`, `plans.list({ placement })`, `images.list()`, `diskOfferings.quote(slug, { size_gb })`, `databaseEngines.list()`, `kubernetesVersions.list()`, `pricing.estimate({...})` |
-| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instanceOrders.wait(order)` |
+| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.access(id)`, `instanceOrders.wait(order)` |
 | Networks | `networks.*`, `networks.subnets.list(networkId)`, `networks.firewallRules.create(subnetId, {...})` |
 | Public IPs | `publicIps.*`, `publicIps.portForwardingRules.*` |
 | Load balancers | `loadBalancers.*` |
@@ -76,8 +76,8 @@ Every method takes per-call options last: `{ signal, timeout, maxRetries, idempo
 | Object storage | `objectStorage.getStatus/getUsage/updateSettings`, `objectStorage.keys.*`, `buckets.*` (`listShared`), `buckets.objects.*` (`createUploadForm`, `restoreVersion`), `buckets.multipart.*` (`list`, `signParts`), `buckets.shares.*`, `buckets.notifications.*`, `buckets.domains.*` |
 | Databases | `databases.*`, `databases.snapshots.*`, `databaseOrders.wait(order)` |
 | SSH keys, webhooks | `sshKeys.*`, `webhooks.*`, `webhooks.deliveries.*` |
-| Billing and usage | `billing.credit.get()`, `billing.credit.purchases.create(...)`, `billing.receipts.getPdf(id)`, `usage.get()` |
-| Move from another cloud | `migrate.providers.list()`, `migrate.connections.*` (`enrollAgent`, `revokeAgent`), `migrate.scans.*`, `migrate.migrations.*` (`sendInvites`), `migrate.copyAccess.get/set`, `migrate.bucketImports.*`, `migrate.serverCopies.*`, `migrate.databaseImports.*`, `migrate.kubernetesMoves.*` |
+| Billing and usage | `billing.credit.get()`, `billing.credit.purchases.create(...)`, `billing.receipts.getPdf(id)`, `billing.focus.get(month)`, `billing.focus.csv(month)`, `usage.get()` |
+| Move from another cloud | `migrate.providers.list()`, `migrate.connections.*` (`enrollAgent`, `revokeAgent`), `migrate.scans.*`, `migrate.migrations.*` (`sendInvites`), `migrate.migrations.proposals.*` (`create`, `wait`, `apply`), `migrate.copyAccess.get/set`, `migrate.bucketImports.*`, `migrate.serverCopies.*`, `migrate.databaseImports.*`, `migrate.kubernetesMoves.*` |
 | DNS | `dns.zones.*` (`exportZoneFile`, `importZoneFile`, `verify`, `wait`), `dns.records.*` (`batch`, `wait`) |
 | Certificates | `certificates.request/import/get/list/update/verify/reimport/export/revoke/delete`, `certificates.wait(id)` |
 | Teams and access policies | `iam.members.list()`, `iam.actions.list()`, `iam.settings.*`, `iam.teams.*`, `iam.teams.members.*`, `iam.policies.*`, `iam.policies.attachments.*`, `iam.effectiveAccess(userId)`, `iam.simulate({...})` |
@@ -145,6 +145,34 @@ await client.instances.dynamicIp.rotate("vm_…");
 await client.instances.dynamicIp.disable("vm_…");
 ```
 
+## SSH and RDP access
+
+`client.instances.access(id)` says who connected to an instance's SSH (22) and RDP (3389) ports
+over the last seven days: one row per source address and port, the most frequent first, with a
+count, when it was first and last seen, and its country and network once location data is
+available. It is recorded from connection metadata on the host: addresses, ports and counts, never
+what a connection carried.
+
+```ts
+const access = await client.instances.access("vm_…");
+if (access.available) {
+  for (const src of access.sources) console.log(src.service, src.ip, src.count, src.last_seen);
+}
+```
+
+## FOCUS cost export
+
+`client.billing.focus.get(month)` returns a calendar month's billed charges as
+[FinOps FOCUS 1.2](https://focus.finops.org) rows, and `client.billing.focus.csv(month)` the same
+month as the CSV file any FOCUS-aware cost tool loads. Amounts are exactly what was billed, in your
+billing currency, as decimal strings in the major unit (`"12.50"`).
+
+```ts
+const { columns, rows } = await client.billing.focus.get("2026-11");
+for (const row of rows) console.log(row.ChargeCategory, row.BilledCost, row.BillingCurrency);
+writeFileSync("pantech-focus-2026-11.csv", await client.billing.focus.csv("2026-11"));
+```
+
 ## Object storage
 
 `client.objectStorage` and `client.buckets` manage S3-compatible buckets, org-wide Block All Public
@@ -209,6 +237,36 @@ const { files } = await client.migrate.migrations.exportTerraform(plan.id); // m
 
 `migrate.migrations.updateItem(id, { key, excluded: true })` leaves an item out, or changes its
 plan, size, address range or role, before you export. See `examples/migrate-from-aws.ts`.
+
+A scan also reads each server's CPU, network and disk use from the source cloud's own monitoring
+(`inventory.instances[].usage`, null where the source did not report it) and, on AWS, the account's
+crypto-mining, backdoor and trojan findings (`security_findings`). A plan's
+`estimate.source_list_monthly_minor` prices the planned servers at their provider's public list
+price, useful where the source's own bill cannot be read.
+
+Pantech reviews every plan's scanned resources automatically. A plan whose `risk_level` is
+`review` or `high` has `review_status` `pending` until Pantech has looked at it (`risk_reasons` say
+why, in words safe to show); until then every move answers `409 MIGRATION_REVIEW_REQUIRED`, and
+`409 MIGRATION_REVIEW_REJECTED` if it was not approved. The plan's creator is emailed the decision.
+
+Pantech's AI planner proposes, item by item, which servers, databases and volumes to move, onto
+which Pantech plan, in which wave, and which to leave behind, with a safety summary, risks,
+questions to answer and the monthly saving. It reads only sizes, instance types, regions and
+prices, and changes nothing until you apply the proposal:
+
+```ts
+const started = await client.migrate.migrations.proposals.create(plan.id);
+const proposal = await client.migrate.migrations.proposals.wait(plan.id, started.id); // usually under 90 s
+if (proposal.status === "proposed") {
+  await client.migrate.migrations.proposals.apply(plan.id, proposal.id); // sets plans, excludes the rest
+} else if (proposal.status === "held") {
+  // The plan needs Pantech's review first.
+}
+```
+
+A failed proposal rejects `wait` with `MigrationProposalFailedError`. `MIGRATE_PLANNER_UNAVAILABLE`
+(503) means the planner is not offered on this deployment: plan by hand with `updateItem`.
+`MIGRATE_ERROR_CODES` lists Migrate's problem codes, and `BILLING_ERROR_CODES` the FOCUS export's.
 
 Other clouds connect the same way. For Google Cloud, Azure and Huawei Cloud, run the script in
 `conn.setup.template` and send what it prints with `update`; for an agent provider, enroll the

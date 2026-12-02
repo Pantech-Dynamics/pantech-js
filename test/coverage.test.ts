@@ -24,6 +24,7 @@ const table: Record<string, Call> = {
   listReceipts: (c) => c.billing.receipts.list(),
   getReceipt: (c) => c.billing.receipts.get(X),
   getReceiptPdf: (c) => c.billing.receipts.getPdf(X),
+  getFocusExport: (c) => c.billing.focus.get("2026-11"),
   // Catalogue
   listRegions: (c) => c.regions.list(),
   listPlans: (c) => c.plans.list(),
@@ -67,6 +68,7 @@ const table: Record<string, Call> = {
   startInstance: (c) => c.instances.start(X),
   stopInstance: (c) => c.instances.stop(X),
   getInstanceUsage: (c) => c.instances.usage(X),
+  getInstanceAccess: (c) => c.instances.access(X),
   listInstanceVolumes: (c) => c.instances.listVolumes(X),
   // Instance orders
   listInstanceOrders: (c) => c.instanceOrders.list(),
@@ -208,6 +210,10 @@ const table: Record<string, Call> = {
   updateMigrationItem: (c) => c.migrate.migrations.updateItem(X, B),
   exportMigrationTerraform: (c) => c.migrate.migrations.exportTerraform(X),
   sendMigrationInvites: (c) => c.migrate.migrations.sendInvites(X, B),
+  createMigrationProposal: (c) => c.migrate.migrations.proposals.create(X),
+  listMigrationProposals: (c) => c.migrate.migrations.proposals.list(X),
+  getMigrationProposal: (c) => c.migrate.migrations.proposals.get(X, Y),
+  applyMigrationProposal: (c) => c.migrate.migrations.proposals.apply(X, Y),
   listCloudProviders: (c) => c.migrate.providers.list(),
   createCloudAgentEnrollment: (c) => c.migrate.connections.enrollAgent(X),
   revokeCloudAgent: (c) => c.migrate.connections.revokeAgent(X),
