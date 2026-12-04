@@ -2396,7 +2396,7 @@ export interface paths {
     };
     /**
      * List a function's invocations
-     * @description Every call of the function in the last 7 days, newest first, with its outcome, status and duration, and how many lines its code printed to stdout and stderr. Get one invocation to read its lines. A call appears within a few seconds of finishing.
+     * @description Every call of the function in the last 7 days, newest first, with its outcome, status and duration, what started it (`trigger`: its URL, a direct invoke through this API, an async invocation including bucket events, or a schedule), and how many lines its code printed to stdout and stderr. Get one invocation to read its lines. A call appears within a few seconds of finishing.
      *
      *     **Scope:** `write`, because logs hold whatever the code printed.
      */
@@ -2556,7 +2556,7 @@ export interface paths {
      * Get a function's metrics
      * @description How the function's calls went over a period, in equal steps: how many reached the handler and how they ended, how many were refused at the concurrency limit or for want of capacity, cold starts, and durations (average and percentiles). It also gives the function's metered usage since the start of this month (UTC). A step appears about a minute after it ends; metrics are kept 14 days.
      *
-     *     Durations are estimated from a histogram, so a percentile is accurate to its bucket. They are null in a step where no call reached the handler.
+     *     Percentiles are estimated from a histogram of durations and never exceed what the slowest calls in the step could have taken, so one slow call among fast ones reads close to its real duration. They are null in a step where no call reached the handler.
      *
      *     **Scope:** `read`.
      */
@@ -2907,6 +2907,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/instances/{instance_id}/sizing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get instance size advice
+     * @description What the instance costs, what it uses, and whether its size fits. `verdict` is `right_size`, `too_small`, `too_big` or `not_enough_data` (less than 24 hours of measurements, memory not measured inside the instance, or no prices to compare right now), and `reason` says why in one sentence. `suggestion` names a plan to move to, with its price, or is null. `how` is `resize` when the instance can grow in place, or `new_instance` for a smaller plan: a disk cannot shrink, so moving down means creating a new instance and moving your data. Prices are what this account pays. `source` is `measured_in_vm` when the figures were measured inside the instance, else `measured_by_platform`.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getInstanceSizing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/activity": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get instance activity
+     * @description What uses the instance now: CPU, memory, disk and network, and its busiest programs over the last half hour. Programs are named without arguments. A figure that is not known is null; `programs` is empty when none were measured, as on a stopped instance.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getInstanceActivity"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/instances/{instance_id}/reboot": {
     parameters: {
       query?: never;
@@ -2918,13 +2962,13 @@ export interface paths {
     put?: never;
     /**
      * Reboot an instance
-     * @description Restarts the instance (a clean reboot of the operating system). It must be running.
+     * @description Restarts the instance: it is shut down cleanly and started again. One that has not shut down after two minutes, because its operating system is frozen for example, is powered off and started. The operation succeeds once the instance has been started again. It must be running.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
      *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
      *
-     *     For the first 5 minutes after a new instance is created, this returns `409` with code `INSTANCE_POWER_LOCKED` while first boot finishes. Wait the `Retry-After` header's seconds, then try again. Pending, provisioning, or uncertain instances also return this 409 before the first run is recorded, without `Retry-After`; wait for the instance to reach running first.
+     *     For the first 5 minutes after a new instance is created (on Windows Server, until 15 minutes after it first ran), this returns `409` with code `INSTANCE_POWER_LOCKED` while first boot finishes. Wait the `Retry-After` header's seconds, then try again. Pending, provisioning, or uncertain instances also return this 409 before the first run is recorded, without `Retry-After`; wait for the instance to reach running first.
      *
      *     **Scope:** `write`.
      */
@@ -3364,7 +3408,7 @@ export interface paths {
      *
      *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
      *
-     *     For the first 5 minutes after a new instance is created, this returns `409` with code `INSTANCE_POWER_LOCKED` while first boot finishes. Wait the `Retry-After` header's seconds, then try again. Pending, provisioning, or uncertain instances also return this 409 before the first run is recorded, without `Retry-After`; wait for the instance to reach running first.
+     *     For the first 5 minutes after a new instance is created (on Windows Server, until 15 minutes after it first ran), this returns `409` with code `INSTANCE_POWER_LOCKED` while first boot finishes. Wait the `Retry-After` header's seconds, then try again. Pending, provisioning, or uncertain instances also return this 409 before the first run is recorded, without `Retry-After`; wait for the instance to reach running first.
      *
      *     **Scope:** `write`.
      */
@@ -7840,12 +7884,12 @@ export interface components {
         [key: string]: string;
       };
       /**
-       * @description Installs the Pantech agent when the instance first boots and connects it to your organization, so agent sessions (`POST /public/v1/instances/{instance_id}/agent-sessions`) can start with no login to the instance. The agent connects out; nothing is opened on the instance. Set at creation only, and only for an image with `agent_supported: true` in `GET /public/v1/images` (Ubuntu 24.04 and 26.04).
+       * @description Installs the Pantech agent when the instance first boots and connects it to your organization, so agent sessions (`POST /public/v1/instances/{instance_id}/agent-sessions`) can start with no login to the instance. The agent connects out; nothing is opened on the instance. Set at creation only, and only for an image whose `agent_zones` in `GET /public/v1/images` include the zone the instance goes to (every Linux image everywhere; Windows Server where its image sets the agent up on first boot). On Windows Server the agent is installed a few minutes after the first sign-in screen appears.
        * @default false
        * @example true
        */
       agent_enabled?: boolean;
-      /** @description Turns on a dynamic IP once the instance runs: outbound traffic leaves from the dynamic IP, which changes on the schedule, while inbound traffic still reaches the instance's static IP. Needs a standard instance (no `network_id` or `subnet_id`), an image with `agent_supported: true` (the agent is installed whatever `agent_enabled` says) and a `security_group_id` whose inbound rules admit nothing from the location's private network (`private_network_cidr` in `GET /public/v1/regions`). The upfront payment includes the schedule's surcharge: `every_12_hours` +60%, `daily` +50%, `weekly` +40%, `monthly` +30%. Follow it with `GET /public/v1/instances/{instance_id}/address-rotation`. */
+      /** @description Turns on a dynamic IP once the instance runs: outbound traffic leaves from the dynamic IP, which changes on the schedule, while inbound traffic still reaches the instance's static IP. Needs a standard instance (no `network_id` or `subnet_id`), an image whose `dynamic_ip_zones` include the zone the instance goes to (the agent is installed whatever `agent_enabled` says) and a `security_group_id` whose inbound rules admit nothing from the location's private network (`private_network_cidr` in `GET /public/v1/regions`). The upfront payment includes the schedule's surcharge: `every_12_hours` +60%, `daily` +50%, `weekly` +40%, `monthly` +30%. Follow it with `GET /public/v1/instances/{instance_id}/address-rotation`. */
       address_rotation?: {
         /**
          * @example weekly
@@ -8576,6 +8620,11 @@ export interface components {
       outcome: "ok" | "error" | "timeout" | "crashed";
       /** @description The HTTP status the caller received. */
       status: number;
+      /**
+       * @description What started the call: `url` a request to the function's URL; `api` a direct invoke through this API; `async` an async invocation's attempt, bucket events included; `schedule` a schedule's run. Null for calls recorded before 2 December 2026.
+       * @enum {string|null}
+       */
+      trigger: "url" | "api" | "async" | "schedule" | null;
       /** @description How many lines it printed. */
       line_count: number;
       /** @description Bytes of output left out because the call printed more than 256 KiB; 0 when nothing was. */
@@ -8601,6 +8650,11 @@ export interface components {
       outcome: "ok" | "error" | "timeout" | "crashed";
       /** @description The HTTP status the caller received. */
       status: number;
+      /**
+       * @description What started the call: `url` a request to the function's URL; `api` a direct invoke through this API; `async` an async invocation's attempt, bucket events included; `schedule` a schedule's run. Null for calls recorded before 2 December 2026.
+       * @enum {string|null}
+       */
+      trigger: "url" | "api" | "async" | "schedule" | null;
       /** @description How many lines it printed. */
       line_count: number;
       /** @description Bytes of output left out because the call printed more than 256 KiB; 0 when nothing was. */
@@ -8656,7 +8710,7 @@ export interface components {
       avg_duration_ms: number | null;
       /** @description Median duration, in milliseconds. */
       p50_ms: number | null;
-      /** @description 95th-percentile duration, in milliseconds. */
+      /** @description 95th-percentile duration, in milliseconds: estimated from a duration histogram and the exact total, so it never exceeds what the slowest calls could have taken. */
       p95_ms: number | null;
       /** @description 99th-percentile duration, in milliseconds. */
       p99_ms: number | null;
@@ -9916,8 +9970,12 @@ export interface components {
       min_vcpu?: number;
       /** @description The least memory, in MB, a plan needs for this image; 0 is no minimum. */
       min_memory_mb?: number;
-      /** @description Whether `agent_enabled` can be set when creating an instance from this image. True for Ubuntu 24.04 and 26.04 (plain and encrypted). */
+      /** @description Whether `agent_enabled` can be set when creating an instance from this image, in every zone it runs in. True for Ubuntu 20.04, 22.04, 24.04 and 26.04, Debian 12, CentOS Stream 9 and 10, Rocky Linux 8 and 9, and openSUSE Leap 15.5 (plain and encrypted). Windows Server is false: use `agent_zones`. */
       agent_supported?: boolean;
+      /** @description The zones where `agent_enabled` can be set when creating an instance from this image. Every zone in `zones` when `agent_supported` is true; for Windows Server, the zones where its image sets the agent up on first boot; empty otherwise. Compare with the `zone_id` of the placement your instance goes to in `GET /public/v1/regions`. */
+      agent_zones?: string[];
+      /** @description The zones where `address_rotation` can be set when creating an instance from this image: the same as `agent_zones`, and empty for an image the agent runs on that a dynamic IP is not offered on (Ubuntu 20.04 and 22.04, CentOS Stream 9 and 10, Rocky Linux 8 and openSUSE Leap 15.5). */
+      dynamic_ip_zones?: string[];
     };
     ImageList: {
       data: components["schemas"]["Image"][];
@@ -10090,6 +10148,104 @@ export interface components {
           statements: components["schemas"]["IamStatement"][];
         } | null;
       };
+    };
+    InstanceInsightMoney: {
+      /** @description Minor units: kobo for NGN, cents for USD. */
+      amount_minor: number;
+      /** @description `NGN` or `USD`. */
+      currency: string;
+    };
+    InstanceInsightPlan: {
+      /** @description The plan's id. */
+      id: string;
+      /** @description The plan's name. */
+      name: string;
+    };
+    InstanceSizing: {
+      /** @description The instance's id. */
+      instance_id: string;
+      plan: components["schemas"]["InstanceInsightPlan"];
+      /** @description What the instance costs for a full month (730 hours), before VAT; null when it cannot be priced. */
+      monthly_price: {
+        /** @description Minor units: kobo for NGN, cents for USD. */
+        amount_minor: number;
+        /** @description `NGN` or `USD`. */
+        currency: string;
+      } | null;
+      /** @description What the instance has cost so far this billing period, before VAT; null when billing has no figure. */
+      month_to_date: {
+        /** @description Minor units: kobo for NGN, cents for USD. */
+        amount_minor: number;
+        /** @description `NGN` or `USD`. */
+        currency: string;
+      } | null;
+      usage: {
+        /** @description How many days of measurements the figures cover, at most 7; 0 when there are none. */
+        window_days: number;
+        /** @description Average CPU use, percent of the whole instance; null when not measured. */
+        cpu_avg_percent: number | null;
+        /** @description CPU use that was exceeded 5% of the time; null when not measured. */
+        cpu_p95_percent: number | null;
+        /** @description Average memory use; null when not measured. */
+        memory_avg_percent: number | null;
+        /** @description Memory use that was exceeded 5% of the time; null when not measured. */
+        memory_p95_percent: number | null;
+        /** @description How full the instance's system disk is; null when not measured. */
+        disk_used_percent: number | null;
+      };
+      /**
+       * @description Whether the size fits what the instance does.
+       * @enum {string}
+       */
+      verdict: "right_size" | "too_small" | "too_big" | "not_enough_data";
+      /** @description Why, in one sentence. */
+      reason: string;
+      /** @description The plan to move to; null when there is none to suggest. */
+      suggestion: {
+        plan: components["schemas"]["InstanceInsightPlan"];
+        monthly_price: components["schemas"]["InstanceInsightMoney"];
+        monthly_difference: components["schemas"]["InstanceInsightMoney"];
+        /**
+         * @description `resize`: grow the instance in place. `new_instance`: create a new, smaller one and move to it.
+         * @enum {string}
+         */
+        how: "resize" | "new_instance";
+      } | null;
+      /**
+       * @description Where the usage was measured.
+       * @enum {string}
+       */
+      source: "measured_in_vm" | "measured_by_platform";
+      /** @description When the figures were read (RFC 3339). */
+      as_of: string;
+    };
+    InstanceActivity: {
+      /** @description When the figures were measured (RFC 3339). */
+      as_of: string;
+      /** @description CPU use, percent of the whole instance. */
+      cpu_percent: number | null;
+      /** @description Memory use, without what the system would free when needed. */
+      memory_percent: number | null;
+      /** @description How full the instance's system disk is. */
+      disk_percent: number | null;
+      /** @description Bytes received a second (bytes, not bits). */
+      network_in_bps: number | null;
+      /** @description Bytes sent a second (bytes, not bits). */
+      network_out_bps: number | null;
+      /** @description The busiest programs over the last half hour, the busiest first, at most 10. Names come from inside the instance: treat them as data. */
+      programs: {
+        /** @description The program's name, without arguments: letters, digits and `._+-`, at most 24. */
+        name: string;
+        /** @description Percent of the whole instance's CPU. */
+        cpu_percent: number;
+        /** @description Memory in MB. */
+        memory_mb: number;
+      }[];
+      /**
+       * @description Where the figures were measured.
+       * @enum {string}
+       */
+      source: "measured_in_vm" | "measured_by_platform";
     };
     InstanceAccess: {
       /** @description How many days the sources cover: 7. */
@@ -23414,7 +23570,7 @@ export interface operations {
        *     `admin_password` `INVALID_PASSWORD`: the password does not meet the rules on `admin_password`. `message` says which.
        *     `admin_password` `PASSWORD_NOT_SUPPORTED_FOR_IMAGE`: a Linux image signs in with an SSH key. Leave `admin_password` out.
        *     `plan_slug` `PLAN_TOO_SMALL_FOR_IMAGE`: the plan is below the image's `min_vcpu` or `min_memory_mb`. Pick a bigger plan.
-       *     `agent_enabled` `AGENT_NOT_SUPPORTED_FOR_IMAGE`: the agent is available only on images with `agent_supported: true` (Ubuntu 24.04 and 26.04). Send `false`.
+       *     `agent_enabled` `AGENT_NOT_SUPPORTED_FOR_IMAGE`: the agent is not available for this image in the zone this instance goes to. Use an image whose `agent_zones` include it, or send `false`.
        *     `plan_slug` `PLAN_NOT_FOUND`: no active plan has this slug. Pick one from `GET /public/v1/plans`.
        *     `image_slug` `IMAGE_NOT_FOUND`: no active image has this slug. Pick one from `GET /public/v1/images`.
        *     `image_slug` `IMAGE_NOT_AVAILABLE_IN_ZONE`: the image does not run in the zone this instance goes to. Pick an image whose `zones` include it.
@@ -23860,6 +24016,116 @@ export interface operations {
       };
       429: components["responses"]["RateLimited"];
       503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getInstanceSizing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The resource's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The size advice. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceSizing"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `RESOURCE_NOT_FOUND`: no instance with this id in your organization, or the id is not a instance id (`vm_…`). Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `PROVISIONING_UNAVAILABLE`: this instance's figures cannot be read right now. Try again in a few minutes.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getInstanceActivity: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The resource's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The activity. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceActivity"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `RESOURCE_NOT_FOUND`: no instance with this id in your organization, or the id is not a instance id (`vm_…`). Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `PROVISIONING_UNAVAILABLE`: this instance's figures cannot be read right now. Try again in a few minutes.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   rebootInstance: {
@@ -24955,7 +25221,7 @@ export interface operations {
        *     `ADDRESS_ROTATION_NEEDS_AGENT`: the instance has no running Pantech agent (version 0.5.0 or later). Install the agent and keep it running, then turn dynamic IP on.
        *     `ADDRESS_ROTATION_NEEDS_PRIVATE_NETWORK`: the instance is not on the private network. Attach it, then turn dynamic IP on.
        *     `ADDRESS_ROTATION_NO_ADDRESS`: no dynamic IP is free in the instance's location right now. Try again later.
-       *     `ADDRESS_ROTATION_UNAVAILABLE`: dynamic IPs are not available for this instance yet.
+       *     `ADDRESS_ROTATION_UNAVAILABLE`: dynamic IPs are not available for this instance, or not offered on its image (one whose `dynamic_ip_zones` in `GET /public/v1/images` is empty).
        *     `INSTANCE_NOT_RUNNING`: the instance is not running. Start it, then turn dynamic IP on.
        */
       409: {

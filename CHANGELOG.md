@@ -6,6 +6,18 @@ until then.
 
 ## Unreleased
 
+## 0.13.0 (2026-12-04)
+
+- `instances.sizing(instanceId)`: what an instance costs a month and so far this billing period, how much of its plan it uses,
+  whether the plan fits, and a better-fitting plan when there is one (`InstanceSizing`).
+- `instances.activity(instanceId)`: what uses an instance now: CPU, memory, disk, network and the busiest programs by
+  name (`InstanceActivity`).
+- `examples/right-size.ts` prints every running instance's cost and whether its plan fits.
+- Images carry `dynamic_ip_zones`, the zones where an instance from the image can have a dynamic IP, beside
+  `agent_zones`, those where it can have the Pantech agent. Fewer images offer a dynamic IP: Ubuntu 24.04 and 26.04,
+  Debian 12, Rocky Linux 9 and, in some zones, Windows Server.
+- Types follow the current public API spec.
+
 ## 0.12.0 (2026-12-01)
 
 - AI migration proposals: `migrate.migrations.proposals.create(migrationId)`, `list`, `get`, `apply` and

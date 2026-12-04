@@ -69,6 +69,8 @@ const table: Record<string, Call> = {
   stopInstance: (c) => c.instances.stop(X),
   getInstanceUsage: (c) => c.instances.usage(X),
   getInstanceAccess: (c) => c.instances.access(X),
+  getInstanceSizing: (c) => c.instances.sizing(X),
+  getInstanceActivity: (c) => c.instances.activity(X),
   listInstanceVolumes: (c) => c.instances.listVolumes(X),
   // Instance orders
   listInstanceOrders: (c) => c.instanceOrders.list(),
