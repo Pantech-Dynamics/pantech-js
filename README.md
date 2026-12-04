@@ -162,10 +162,10 @@ if (access.available) {
 
 ## Cost, size and activity
 
-`client.instances.sizing(id)` says what an instance costs a month and so far this billing
-period (before VAT), how much of its plan it uses, and whether the plan is the right size. `suggestion` is a plan that fits
-better, or `null`; nothing changes until you act on it yourself. An instance measured for less than
-a day answers `not_enough_data`.
+`client.instances.sizing(id)` says what an instance costs a month and so far this billing period
+(before VAT), how much of its plan it uses, and whether the plan is the right size. `suggestion` is
+a plan that fits better, or `null`; nothing changes until you act on it yourself. `not_enough_data`
+means it cannot be judged yet, for example in its first day; `reason` says why.
 
 ```ts
 const sizing = await client.instances.sizing("vm_…");

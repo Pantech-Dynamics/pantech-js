@@ -2916,7 +2916,7 @@ export interface paths {
     };
     /**
      * Get instance size advice
-     * @description What the instance costs, what it uses, and whether its size fits. `verdict` is `right_size`, `too_small`, `too_big` or `not_enough_data` (less than 24 hours of measurements), and `reason` says why in one sentence. `suggestion` names a plan to move to, with its price, or is null. `how` is `resize` when the instance can grow in place, or `new_instance` for a smaller plan: a disk cannot shrink, so moving down means creating a new instance and moving your data. Prices are what this account pays. `source` is `measured_in_vm` when the figures were measured inside the instance, else `measured_by_platform`.
+     * @description What the instance costs, what it uses, and whether its size fits. `verdict` is `right_size`, `too_small`, `too_big` or `not_enough_data` (less than 24 hours of measurements, memory not measured inside the instance, or no prices to compare right now), and `reason` says why in one sentence. `suggestion` names a plan to move to, with its price, or is null. `how` is `resize` when the instance can grow in place, or `new_instance` for a smaller plan: a disk cannot shrink, so moving down means creating a new instance and moving your data. Prices are what this account pays. `source` is `measured_in_vm` when the figures were measured inside the instance, else `measured_by_platform`.
      *
      *     **Scope:** `read`.
      */
@@ -24057,7 +24057,18 @@ export interface operations {
         };
       };
       429: components["responses"]["RateLimited"];
-      503: components["responses"]["QuotaUnavailable"];
+      /**
+       * @description `PROVISIONING_UNAVAILABLE`: this instance's figures cannot be read right now. Try again in a few minutes.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   getInstanceActivity: {
@@ -24101,7 +24112,18 @@ export interface operations {
         };
       };
       429: components["responses"]["RateLimited"];
-      503: components["responses"]["QuotaUnavailable"];
+      /**
+       * @description `PROVISIONING_UNAVAILABLE`: this instance's figures cannot be read right now. Try again in a few minutes.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   rebootInstance: {
