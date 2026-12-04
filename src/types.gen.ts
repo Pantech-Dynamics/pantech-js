@@ -9974,7 +9974,7 @@ export interface components {
       agent_supported?: boolean;
       /** @description The zones where `agent_enabled` can be set when creating an instance from this image. Every zone in `zones` when `agent_supported` is true; for Windows Server, the zones where its image sets the agent up on first boot; empty otherwise. Compare with the `zone_id` of the placement your instance goes to in `GET /public/v1/regions`. */
       agent_zones?: string[];
-      /** @description The zones where `address_rotation` can be set when creating an instance from this image: the same as `agent_zones`, and empty for an image the agent runs on that cannot route a dynamic IP (Rocky Linux 8 and openSUSE Leap 15.5). */
+      /** @description The zones where `address_rotation` can be set when creating an instance from this image: the same as `agent_zones`, and empty for an image the agent runs on that a dynamic IP is not offered on (Ubuntu 20.04 and 22.04, CentOS Stream 9 and 10, Rocky Linux 8 and openSUSE Leap 15.5). */
       dynamic_ip_zones?: string[];
     };
     ImageList: {
@@ -25221,7 +25221,7 @@ export interface operations {
        *     `ADDRESS_ROTATION_NEEDS_AGENT`: the instance has no running Pantech agent (version 0.5.0 or later). Install the agent and keep it running, then turn dynamic IP on.
        *     `ADDRESS_ROTATION_NEEDS_PRIVATE_NETWORK`: the instance is not on the private network. Attach it, then turn dynamic IP on.
        *     `ADDRESS_ROTATION_NO_ADDRESS`: no dynamic IP is free in the instance's location right now. Try again later.
-       *     `ADDRESS_ROTATION_UNAVAILABLE`: dynamic IPs are not available for this instance, or its image cannot route one (Rocky Linux 8 and openSUSE Leap 15.5).
+       *     `ADDRESS_ROTATION_UNAVAILABLE`: dynamic IPs are not available for this instance, or not offered on its image (one whose `dynamic_ip_zones` in `GET /public/v1/images` is empty).
        *     `INSTANCE_NOT_RUNNING`: the instance is not running. Start it, then turn dynamic IP on.
        */
       409: {
