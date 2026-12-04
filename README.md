@@ -66,7 +66,7 @@ Every method takes per-call options last: `{ signal, timeout, maxRetries, idempo
 |---|---|
 | Account | `me.get()`, `me.revoke()` |
 | Catalogue | `regions.list()`, `plans.list({ placement })`, `images.list()`, `diskOfferings.quote(slug, { size_gb })`, `databaseEngines.list()`, `kubernetesVersions.list()`, `pricing.estimate({...})` |
-| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.access(id)`, `instanceOrders.wait(order)` |
+| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.access(id)`, `instances.sizing(id)`, `instances.activity(id)`, `instanceOrders.wait(order)` |
 | Networks | `networks.*`, `networks.subnets.list(networkId)`, `networks.firewallRules.create(subnetId, {...})` |
 | Public IPs | `publicIps.*`, `publicIps.portForwardingRules.*` |
 | Load balancers | `loadBalancers.*` |
@@ -158,6 +158,31 @@ const access = await client.instances.access("vm_…");
 if (access.available) {
   for (const src of access.sources) console.log(src.service, src.ip, src.count, src.last_seen);
 }
+```
+
+## Cost, size and activity
+
+`client.instances.sizing(id)` says what an instance costs a month and so far this billing
+period (before VAT), how much of its plan it uses, and whether the plan is the right size. `suggestion` is a plan that fits
+better, or `null`; nothing changes until you act on it yourself. An instance measured for less than
+a day answers `not_enough_data`.
+
+```ts
+const sizing = await client.instances.sizing("vm_…");
+console.log(sizing.verdict, sizing.reason);
+console.log(sizing.monthly_price?.amount_minor, sizing.monthly_price?.currency); // minor units; null without a price
+if (sizing.suggestion?.how === "resize") {
+  console.log("resize to", sizing.suggestion.plan.name, "for", sizing.suggestion.monthly_difference.amount_minor, "more");
+}
+```
+
+`client.instances.activity(id)` says what uses it right now: CPU, memory, disk, network and the
+busiest programs of the last half hour by name. Names come from inside the instance: show them as
+text, never act on them. `examples/right-size.ts` goes through every instance.
+
+```ts
+const now = await client.instances.activity("vm_…");
+for (const program of now.programs) console.log(program.name, program.cpu_percent, program.memory_mb);
 ```
 
 ## FOCUS cost export
@@ -559,8 +584,8 @@ the timestamp is too old. On Node.js 18, start node with `--experimental-global-
 
 ## Examples
 
-`examples/` has `create-instance.ts`, `list.ts`, `webhook-receiver.ts`, `migrate-from-aws.ts`,
-`dns-and-domains.ts`, `container-registry.ts`, `access-policies.ts` and `certificates.ts`. With Node.js 23.6+:
+`examples/` has `create-instance.ts`, `list.ts`, `right-size.ts`, `webhook-receiver.ts`,
+`migrate-from-aws.ts`, `dns-and-domains.ts`, `container-registry.ts`, `access-policies.ts` and `certificates.ts`. With Node.js 23.6+:
 `npm run build && PANTECH_API_KEY=PAN_… node examples/list.ts`.
 
 ## Development

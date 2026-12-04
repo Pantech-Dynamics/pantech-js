@@ -6,6 +6,15 @@ until then.
 
 ## Unreleased
 
+## 0.13.0 (2026-12-04)
+
+- `instances.sizing(instanceId)`: what an instance costs a month and so far this billing period, how much of its plan it uses,
+  whether the plan fits, and a better-fitting plan when there is one (`InstanceSizing`).
+- `instances.activity(instanceId)`: what uses an instance now: CPU, memory, disk, network and the busiest programs by
+  name (`InstanceActivity`).
+- `examples/right-size.ts` prints every running instance's cost and whether its plan fits.
+- Types follow the current public API spec.
+
 ## 0.12.0 (2026-12-01)
 
 - AI migration proposals: `migrate.migrations.proposals.create(migrationId)`, `list`, `get`, `apply` and
