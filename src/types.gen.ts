@@ -7884,12 +7884,12 @@ export interface components {
         [key: string]: string;
       };
       /**
-       * @description Installs the Pantech agent when the instance first boots and connects it to your organization, so agent sessions (`POST /public/v1/instances/{instance_id}/agent-sessions`) can start with no login to the instance. The agent connects out; nothing is opened on the instance. Set at creation only, and only for an image whose `agent_zones` in `GET /public/v1/images` include the zone the instance goes to (Ubuntu 24.04 and 26.04 everywhere; Windows Server where its image sets the agent up on first boot). On Windows Server the agent is installed a few minutes after the first sign-in screen appears.
+       * @description Installs the Pantech agent when the instance first boots and connects it to your organization, so agent sessions (`POST /public/v1/instances/{instance_id}/agent-sessions`) can start with no login to the instance. The agent connects out; nothing is opened on the instance. Set at creation only, and only for an image whose `agent_zones` in `GET /public/v1/images` include the zone the instance goes to (every Linux image everywhere; Windows Server where its image sets the agent up on first boot). On Windows Server the agent is installed a few minutes after the first sign-in screen appears.
        * @default false
        * @example true
        */
       agent_enabled?: boolean;
-      /** @description Turns on a dynamic IP once the instance runs: outbound traffic leaves from the dynamic IP, which changes on the schedule, while inbound traffic still reaches the instance's static IP. Needs a standard instance (no `network_id` or `subnet_id`), an image whose `agent_zones` include the zone the instance goes to (the agent is installed whatever `agent_enabled` says) and a `security_group_id` whose inbound rules admit nothing from the location's private network (`private_network_cidr` in `GET /public/v1/regions`). The upfront payment includes the schedule's surcharge: `every_12_hours` +60%, `daily` +50%, `weekly` +40%, `monthly` +30%. Follow it with `GET /public/v1/instances/{instance_id}/address-rotation`. */
+      /** @description Turns on a dynamic IP once the instance runs: outbound traffic leaves from the dynamic IP, which changes on the schedule, while inbound traffic still reaches the instance's static IP. Needs a standard instance (no `network_id` or `subnet_id`), an image whose `dynamic_ip_zones` include the zone the instance goes to (the agent is installed whatever `agent_enabled` says) and a `security_group_id` whose inbound rules admit nothing from the location's private network (`private_network_cidr` in `GET /public/v1/regions`). The upfront payment includes the schedule's surcharge: `every_12_hours` +60%, `daily` +50%, `weekly` +40%, `monthly` +30%. Follow it with `GET /public/v1/instances/{instance_id}/address-rotation`. */
       address_rotation?: {
         /**
          * @example weekly
@@ -9970,10 +9970,12 @@ export interface components {
       min_vcpu?: number;
       /** @description The least memory, in MB, a plan needs for this image; 0 is no minimum. */
       min_memory_mb?: number;
-      /** @description Whether `agent_enabled` can be set when creating an instance from this image, in every zone it runs in. True for Ubuntu 24.04 and 26.04 (plain and encrypted). Windows Server is false: use `agent_zones`. */
+      /** @description Whether `agent_enabled` can be set when creating an instance from this image, in every zone it runs in. True for Ubuntu 20.04, 22.04, 24.04 and 26.04, Debian 12, CentOS Stream 9 and 10, Rocky Linux 8 and 9, and openSUSE Leap 15.5 (plain and encrypted). Windows Server is false: use `agent_zones`. */
       agent_supported?: boolean;
-      /** @description The zones where `agent_enabled`, and so `address_rotation`, can be set when creating an instance from this image. Every zone in `zones` when `agent_supported` is true; for Windows Server, the zones where its image sets the agent up on first boot; empty otherwise. Compare with the `zone_id` of the placement your instance goes to in `GET /public/v1/regions`. */
+      /** @description The zones where `agent_enabled` can be set when creating an instance from this image. Every zone in `zones` when `agent_supported` is true; for Windows Server, the zones where its image sets the agent up on first boot; empty otherwise. Compare with the `zone_id` of the placement your instance goes to in `GET /public/v1/regions`. */
       agent_zones?: string[];
+      /** @description The zones where `address_rotation` can be set when creating an instance from this image: the same as `agent_zones`, and empty for an image the agent runs on that cannot route a dynamic IP (Rocky Linux 8 and openSUSE Leap 15.5). */
+      dynamic_ip_zones?: string[];
     };
     ImageList: {
       data: components["schemas"]["Image"][];
@@ -25219,7 +25221,7 @@ export interface operations {
        *     `ADDRESS_ROTATION_NEEDS_AGENT`: the instance has no running Pantech agent (version 0.5.0 or later). Install the agent and keep it running, then turn dynamic IP on.
        *     `ADDRESS_ROTATION_NEEDS_PRIVATE_NETWORK`: the instance is not on the private network. Attach it, then turn dynamic IP on.
        *     `ADDRESS_ROTATION_NO_ADDRESS`: no dynamic IP is free in the instance's location right now. Try again later.
-       *     `ADDRESS_ROTATION_UNAVAILABLE`: dynamic IPs are not available for this instance yet.
+       *     `ADDRESS_ROTATION_UNAVAILABLE`: dynamic IPs are not available for this instance, or its image cannot route one (Rocky Linux 8 and openSUSE Leap 15.5).
        *     `INSTANCE_NOT_RUNNING`: the instance is not running. Start it, then turn dynamic IP on.
        */
       409: {
