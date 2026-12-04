@@ -2962,7 +2962,7 @@ export interface paths {
     put?: never;
     /**
      * Reboot an instance
-     * @description Restarts the instance (a clean reboot of the operating system). It must be running.
+     * @description Restarts the instance: it is shut down cleanly and started again. One that has not shut down after two minutes, because its operating system is frozen for example, is powered off and started. The operation succeeds once the instance has been started again. It must be running.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
@@ -10164,9 +10164,19 @@ export interface components {
       instance_id: string;
       plan: components["schemas"]["InstanceInsightPlan"];
       /** @description What the instance costs for a full month (730 hours), before VAT; null when it cannot be priced. */
-      monthly_price: components["schemas"]["InstanceInsightMoney"] | null;
+      monthly_price: {
+        /** @description Minor units: kobo for NGN, cents for USD. */
+        amount_minor: number;
+        /** @description `NGN` or `USD`. */
+        currency: string;
+      } | null;
       /** @description What the instance has cost so far this billing period, before VAT; null when billing has no figure. */
-      month_to_date: components["schemas"]["InstanceInsightMoney"] | null;
+      month_to_date: {
+        /** @description Minor units: kobo for NGN, cents for USD. */
+        amount_minor: number;
+        /** @description `NGN` or `USD`. */
+        currency: string;
+      } | null;
       usage: {
         /** @description How many days of measurements the figures cover, at most 7; 0 when there are none. */
         window_days: number;

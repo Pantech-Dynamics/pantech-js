@@ -74,4 +74,18 @@ describe("instances.activity", () => {
     expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("GET /public/v1/instances/vm_1/activity");
     expect([a.cpu_percent, a.disk_percent, a.programs[0]?.name]).toEqual([93.4, null, "postgres"]);
   });
+
+  it("has null for everything that was not measured", async () => {
+    const unknown = {
+      cpu_percent: null,
+      memory_percent: null,
+      disk_percent: null,
+      network_in_bps: null,
+      network_out_bps: null,
+    };
+    const { client } = mockClient(() =>
+      json(200, { as_of: "2026-12-04T10:00:00Z", ...unknown, programs: [], source: "measured_by_platform" }),
+    );
+    expect(await client.instances.activity("vm_1")).toMatchObject({ ...unknown, programs: [] });
+  });
 });
