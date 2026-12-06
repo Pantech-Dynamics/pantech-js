@@ -108,6 +108,18 @@ describe("goals", () => {
     expect(d.approval_mode).toBe("ask_every_change");
   });
 
+  it("refuses a dot-segment id before sending anything", async () => {
+    const { client, calls } = mockClient(() => json(200, goal));
+    for (const id of [".", ".."]) {
+      await expect((async () => client.goals.get(id))()).rejects.toThrow("not a valid resource id");
+      await expect((async () => client.goals.delete(id))()).rejects.toThrow("not a valid resource id");
+      await expect((async () => client.goals.proposals.approve(id, { version: 1 }))()).rejects.toThrow(
+        "not a valid resource id",
+      );
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it("refuses to resume a goal Pantech paused", async () => {
     const paused = { ...goal, status: "paused", paused_reason: "paused_by_pantech", version: 2 };
     const { client, calls } = mockClient((c) =>

@@ -28,6 +28,8 @@ until then.
   `pantech_not_cheaper` when the source's bill was read but is not given because Pantech is not cheaper in that bill's
   currency (then `source_monthly_minor` is null), else null.
 - `APIRequest.noIdempotencyKey` sends a POST without an Idempotency-Key.
+- A resource id of `.` or `..` is refused before anything is sent: `encodeURIComponent` leaves dots alone, and the URL
+  parser would resolve such a segment to another route.
 - `examples/goals.ts` drafts a goal, creates it and lists its proposals; `examples/migrate-from-aws.ts` says when the list
   price or the source's bill is hidden. Access policies take the `goals:Read`, `goals:Create`, `goals:Update`, `goals:Delete` and
   `goals:Approve` actions.
