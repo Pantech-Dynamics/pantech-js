@@ -37,6 +37,18 @@ const table: Record<string, Call> = {
   // Usage
   getUsage: (c) => c.usage.get(),
   getUsageByResource: (c) => c.usage.byResource(),
+  // Resource map
+  getResourceMap: (c) => c.resourceMap.get(),
+  // Goals
+  listGoals: (c) => c.goals.list(),
+  createGoal: (c) => c.goals.create(B),
+  draftGoal: (c) => c.goals.draft(B),
+  getGoal: (c) => c.goals.get(X),
+  updateGoal: (c) => c.goals.update(X, B),
+  deleteGoal: (c) => c.goals.delete(X),
+  listGoalProposals: (c) => c.goals.proposals.list(X),
+  approveGoalProposal: (c) => c.goals.proposals.approve(X, { version: 1 }),
+  rejectGoalProposal: (c) => c.goals.proposals.reject(X),
   // Instances
   listInstances: (c) => c.instances.list(),
   createInstance: (c) => c.instances.create(B),
@@ -501,6 +513,9 @@ function expectedPath(template: string): string {
   return `/public/v1${template.replace(/\{[^}]+\}/g, () => ids[n++] ?? Z)}`;
 }
 
+/** Writes that change nothing and take no Idempotency-Key, so the SDK sends none. */
+const noIdempotencyKey = new Set(["draftGoal"]);
+
 const sse = 'event: operation\ndata: {"id":"x_1","status":"succeeded"}\n\n';
 
 describe("spec coverage", () => {
@@ -539,7 +554,7 @@ describe("spec coverage", () => {
       await call(client);
       expect(calls).toHaveLength(1);
       expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe(`${op.method} ${expectedPath(op.path)}`);
-      const write = op.method !== "GET";
+      const write = op.method !== "GET" && !noIdempotencyKey.has(op.operationId);
       expect(calls[0]?.headers.has("idempotency-key")).toBe(write);
     });
   }

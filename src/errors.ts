@@ -352,6 +352,29 @@ export type MigrateErrorCode = (typeof MIGRATE_ERROR_CODES)[number];
 export const BILLING_ERROR_CODES = ["INVALID_MONTH", "INVALID_FORMAT", "BILLING_UNAVAILABLE"] as const;
 export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];
 
+/**
+ * The problem `code`s of goals and their proposals, besides the platform's
+ * usual ones. A proposal that cannot be approved answers `409` with
+ * `PROPOSAL_STALE` (read the goal's proposals again), `PROPOSAL_EXPIRED`
+ * (past its 24 hours), `PROPOSAL_ALREADY_DECIDED` or `PROPOSAL_NOT_APPROVABLE`
+ * (a `new_instance` proposal is advice). `GOAL_PLANNER_UNAVAILABLE` is only
+ * `goals.draft`: everything else about goals still works.
+ */
+export const GOAL_ERROR_CODES = [
+  "GOALS_UNAVAILABLE",
+  "GOAL_LIMIT_REACHED",
+  "GOAL_MODE_CREATOR_ONLY",
+  "GOAL_DRAFT_INVALID",
+  "GOAL_PLANNER_UNAVAILABLE",
+  "PROPOSAL_STALE",
+  "PROPOSAL_EXPIRED",
+  "PROPOSAL_ALREADY_DECIDED",
+  "PROPOSAL_NOT_APPROVABLE",
+  "IDEMPOTENCY_CONFLICT",
+  "VALIDATION_FAILED",
+] as const;
+export type GoalErrorCode = (typeof GOAL_ERROR_CODES)[number];
+
 /** True when `err` is a PantechError, and, if `code` is given, carries that code. */
 export function isPantechError(
   err: unknown,
@@ -363,6 +386,7 @@ export function isPantechError(
     | CertificateErrorCode
     | MigrateErrorCode
     | BillingErrorCode
+    | GoalErrorCode
     | (string & {}),
 ): err is PantechError {
   return err instanceof PantechError && (code === undefined || err.code === code);
