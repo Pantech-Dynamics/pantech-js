@@ -47,8 +47,14 @@ const goal = await client.goals.create({
 });
 console.log(`Created ${goal.id}; Pantech evaluates it every 15 minutes.`);
 
-const money = (m: GoalProposal["monthly_effect"]) =>
-  m ? `${m.currency} ${(m.amount_minor / 100).toFixed(2)} a month` : "(no price)";
+// Whole minor units, never floats. Null means it cannot be priced, or the
+// key's member may not read billing: it is hidden, not zero.
+const money = (m: GoalProposal["monthly_effect"]) => {
+  if (!m) return "hidden";
+  const abs = Math.abs(m.amount_minor);
+  const sign = m.amount_minor < 0 ? "-" : "";
+  return `${m.currency} ${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")} a month`;
+};
 
 for await (const p of client.goals.proposals.listAll(goal.id)) {
   console.log(

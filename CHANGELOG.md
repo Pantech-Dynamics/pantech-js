@@ -14,18 +14,22 @@ until then.
   `GoalTemplate`, `GoalTemplateInput`, `GoalDraft`, `GoalProposal`, `GoalList`, `GoalProposalList` and the request bodies,
   with `GoalKind`, `GoalApprovalMode`, `GoalProposalState` and `GoalProposalChange`.
 - `GOAL_ERROR_CODES` (`GoalErrorCode`), accepted by `isPantechError`: `GOAL_LIMIT_REACHED`, `GOAL_MODE_CREATOR_ONLY`,
-  `PROPOSAL_STALE`, `PROPOSAL_EXPIRED`, `PROPOSAL_ALREADY_DECIDED`, `PROPOSAL_NOT_APPROVABLE`, `IDEMPOTENCY_CONFLICT`,
-  `VALIDATION_FAILED`, `GOAL_DRAFT_INVALID`, `GOAL_PLANNER_UNAVAILABLE` and `GOALS_UNAVAILABLE`.
+  `PROPOSAL_STALE`, `PROPOSAL_EXPIRED`, `PROPOSAL_ALREADY_DECIDED`, `PROPOSAL_NOT_APPROVABLE`, `GOAL_PAUSED_BY_PANTECH`,
+  `CONFLICT`, `IDEMPOTENCY_CONFLICT`, `VALIDATION_FAILED`, `GOAL_DRAFT_INVALID`, `GOAL_PLANNER_UNAVAILABLE` and
+  `GOALS_UNAVAILABLE`. A goal Pantech paused has `paused_reason` `paused_by_pantech`; only Pantech support resumes it.
+  A proposal's `monthly_effect` is null when the key's member may not read billing (`billing:Read`).
 - `resourceMap.get()`: every resource with what it has cost this month, and how they connect (`ResourceMap`,
   `ResourceMapNode`, `ResourceMapEdge`, `ResourceMapNodeKind`, `ResourceMapEdgeKind`): configured links and measured
   traffic between your instances, with `partial` naming kinds that could not be read in time.
 - Instance sizing carries `partner_recommendation`, true when a partner's recommendation produced or agreed with the
   advice, and `verdict` can be `idle`: the instance has done almost nothing for a week, and no plan is suggested.
 - Migration estimates carry `source_list_hidden_reason`: `pantech_not_cheaper` when a list price was found but is not
-  given because Pantech is not cheaper for the same servers, else null.
+  given because Pantech is not cheaper for the same servers, else null; and `source_bill_hidden_reason`:
+  `pantech_not_cheaper` when the source's bill was read but is not given because Pantech is not cheaper in that bill's
+  currency (then `source_monthly_minor` is null), else null.
 - `APIRequest.noIdempotencyKey` sends a POST without an Idempotency-Key.
 - `examples/goals.ts` drafts a goal, creates it and lists its proposals; `examples/migrate-from-aws.ts` says when the list
-  price is hidden. Access policies take the `goals:Read`, `goals:Create`, `goals:Update`, `goals:Delete` and
+  price or the source's bill is hidden. Access policies take the `goals:Read`, `goals:Create`, `goals:Update`, `goals:Delete` and
   `goals:Approve` actions.
 - The vendored spec follows the current public API.
 

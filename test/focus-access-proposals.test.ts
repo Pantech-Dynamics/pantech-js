@@ -251,6 +251,29 @@ describe("migration review and estimates", () => {
     expect(m.estimate?.source_list_monthly_minor).toBeNull();
   });
 
+  it("says why the source's bill that was read is not given", async () => {
+    const { client } = mockClient(() =>
+      json(200, {
+        id: "mig_1",
+        estimate: {
+          source_known: true,
+          source_monthly_minor: null,
+          source_currency: "USD",
+          source_months: 3,
+          source_bill_hidden_reason: "pantech_not_cheaper",
+        },
+      }),
+    );
+    const m = await client.migrate.migrations.get("mig_1");
+    expect(m.estimate?.source_bill_hidden_reason).toBe("pantech_not_cheaper");
+    expect(m.estimate?.source_monthly_minor).toBeNull();
+    expect([m.estimate?.source_known, m.estimate?.source_currency, m.estimate?.source_months]).toEqual([
+      true,
+      "USD",
+      3,
+    ]);
+  });
+
   it("surfaces MIGRATION_REVIEW_REQUIRED on a move", async () => {
     const { client } = mockClient(() => problem(409, "MIGRATION_REVIEW_REQUIRED", "Pantech is reviewing the plan."));
     const err = await client.migrate.serverCopies

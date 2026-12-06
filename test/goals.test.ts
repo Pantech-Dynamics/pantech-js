@@ -108,6 +108,20 @@ describe("goals", () => {
     expect(d.approval_mode).toBe("ask_every_change");
   });
 
+  it("refuses to resume a goal Pantech paused", async () => {
+    const paused = { ...goal, status: "paused", paused_reason: "paused_by_pantech", version: 2 };
+    const { client, calls } = mockClient((c) =>
+      c.method === "PATCH"
+        ? problem(409, "GOAL_PAUSED_BY_PANTECH", "Pantech paused this goal, and only Pantech support resumes it.")
+        : json(200, paused),
+    );
+    expect((await client.goals.get("goal_1")).paused_reason).toBe("paused_by_pantech");
+    const err = await client.goals.update("goal_1", { status: "active" }).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(isPantechError(err, "GOAL_PAUSED_BY_PANTECH")).toBe(true);
+    expect(calls).toHaveLength(2);
+  });
+
   it("gets, updates and deletes a goal", async () => {
     const paused = { ...goal, status: "paused", paused_reason: "paused_by_member", version: 2 };
     const { client, calls } = mockClient((c) => {
@@ -162,6 +176,8 @@ describe("goals", () => {
         "PROPOSAL_EXPIRED",
         "PROPOSAL_ALREADY_DECIDED",
         "PROPOSAL_NOT_APPROVABLE",
+        "GOAL_PAUSED_BY_PANTECH",
+        "CONFLICT",
         "IDEMPOTENCY_CONFLICT",
         "VALIDATION_FAILED",
         "GOAL_DRAFT_INVALID",
@@ -179,6 +195,24 @@ describe("goals.proposals", () => {
     expect(route(calls[0])).toBe("GET /public/v1/goals/goal_1/proposals?limit=10&cursor=c1");
     expect(page.data[0]?.monthly_effect?.amount_minor).toBe(-850_000);
     expect(page.next_cursor).toBe("c2");
+  });
+
+  it("keeps a hidden monthly effect null, not zero", async () => {
+    const { client } = mockClient(() =>
+      json(200, { data: [proposal("gprop_1", { monthly_effect: null })], next_cursor: null }),
+    );
+    const page = await client.goals.proposals.list("goal_1");
+    expect(page.data[0]?.monthly_effect).toBeNull();
+  });
+
+  it("sends a new Idempotency-Key for each approval", async () => {
+    const { client, calls } = mockClient(() => json(200, proposal("gprop_1", { state: "running" })));
+    await client.goals.proposals.approve("gprop_1", { version: 1 });
+    await client.goals.proposals.approve("gprop_1", { version: 2 });
+    const [a, b] = calls.map((c) => c.headers.get("idempotency-key"));
+    expect(a).toMatch(UUID);
+    expect(b).toMatch(UUID);
+    expect(a).not.toBe(b);
   });
 
   it("follows next_cursor in listAll", async () => {
@@ -225,6 +259,8 @@ describe("goals.proposals", () => {
     "PROPOSAL_EXPIRED",
     "PROPOSAL_ALREADY_DECIDED",
     "PROPOSAL_NOT_APPROVABLE",
+    "GOAL_PAUSED_BY_PANTECH",
+    "CONFLICT",
     "IDEMPOTENCY_CONFLICT",
   ] as const)("surfaces %s as a ConflictError", async (code) => {
     const { client, calls } = mockClient(() => problem(409, code, "Cannot approve this proposal."));

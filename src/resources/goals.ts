@@ -29,7 +29,7 @@ export class Goals extends APIResource {
    * `cleanup_storage`), its `template` and an `approval_mode` (default
    * `ask_every_change`). Pantech evaluates it every 15 minutes and proposes
    * changes. Needs `goals:Create` and every permission its kind can use. An
-   * organization has at most 20 goals (`409 GOAL_LIMIT_REACHED`).
+   * organization has at most 20 goals (`403 GOAL_LIMIT_REACHED`).
    */
   create(body: B<"createGoal">, options?: RequestOptions): Promise<R<"createGoal">> {
     return this._post("/goals", body, options);
@@ -55,8 +55,9 @@ export class Goals extends APIResource {
   /**
    * Pauses (`status: "paused"`) or resumes (`status: "active"`) a goal, or
    * changes its `approval_mode`. Only the goal's creator may let it run
-   * changes without asking (`409 GOAL_MODE_CREATOR_ONLY`). Needs
-   * `goals:Update`.
+   * changes without asking (`403 GOAL_MODE_CREATOR_ONLY`). A goal whose
+   * `paused_reason` is `paused_by_pantech` is resumed only by Pantech support
+   * (`409 GOAL_PAUSED_BY_PANTECH`). Needs `goals:Update`.
    */
   update(goalId: string, body: B<"updateGoal">, options?: RequestOptions): Promise<R<"updateGoal">> {
     return this._patch(path`/goals/${goalId}`, body, options);
@@ -99,7 +100,10 @@ export class GoalProposals extends APIResource {
    * for yet. Needs `goals:Approve` and the change's own permission on the
    * resource. `409 PROPOSAL_STALE`, `PROPOSAL_EXPIRED`,
    * `PROPOSAL_ALREADY_DECIDED` or `PROPOSAL_NOT_APPROVABLE` when it cannot be
-   * approved.
+   * approved; `409 GOAL_PAUSED_BY_PANTECH` when Pantech paused its goal;
+   * `409 CONFLICT` when it changed while its operation was asked for (read it
+   * again). `monthly_effect` is null when it cannot be priced or the key's
+   * member may not read billing (`billing:Read`).
    */
   approve(
     proposalId: string,
@@ -111,8 +115,9 @@ export class GoalProposals extends APIResource {
 
   /**
    * Closes an open proposal without running it. The same change for the same
-   * resource is not proposed again until the resource changes, or a week has
-   * passed. Needs what approving it would.
+   * resource is not proposed again that week; a stop or a resize is proposed
+   * at most once a week for an instance, and other changes come back sooner
+   * only when the resource itself changed. Needs what approving it would.
    */
   reject(proposalId: string, options?: RequestOptions): Promise<R<"rejectGoalProposal">> {
     return this._post(path`/goal-proposals/${proposalId}/reject`, {}, options);

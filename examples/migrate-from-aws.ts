@@ -86,7 +86,9 @@ try {
         : "Pantech: part of the plan could not be priced",
     );
     if (estimate.not_covered.length > 0) console.log(`  not in the price: ${estimate.not_covered.join(", ")}`);
-    if (estimate.source_known) {
+    if (estimate.source_bill_hidden_reason === "pantech_not_cheaper") {
+      console.log("AWS: the bill was read; it is shown only where Pantech is cheaper");
+    } else if (estimate.source_known) {
       console.log(
         `AWS: ${money(estimate.source_monthly_minor, estimate.source_currency)} a month, ` +
           `the whole bill averaged over ${estimate.source_months} months`,

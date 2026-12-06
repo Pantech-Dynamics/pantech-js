@@ -6352,7 +6352,7 @@ export interface paths {
     put?: never;
     /**
      * Reject a proposal
-     * @description Closes an open proposal without running it; advice is dismissed this way. It needs what approving it would: `goals:Approve` and the change's own permission on the resource. A rejected change for the same resource is not proposed again until the resource changes, or a week has passed.
+     * @description Closes an open proposal without running it; advice is dismissed this way. It needs what approving it would: `goals:Approve` and the change's own permission on the resource. A rejected change for the same resource is not proposed again that week; a stop or a resize is proposed at most once a week for an instance, whatever it does meanwhile, and other changes come back sooner only when the resource itself changed.
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
      *
@@ -6443,7 +6443,7 @@ export interface paths {
     };
     /**
      * Get a goal
-     * @description One goal. A paused goal says why in `paused_reason`: `paused_by_member`, `creator_not_member` (its creator left the organization, so nothing may run as them) or `creator_lacks_permission` (they may no longer make a change it would run without asking; `paused_action` names it).
+     * @description One goal. A paused goal says why in `paused_reason`: `paused_by_member`, `creator_not_member` (its creator left the organization, so nothing may run as them), `creator_lacks_permission` (they may no longer make a change it would run without asking; `paused_action` names it) or `paused_by_pantech` (Pantech paused it; only Pantech support resumes it).
      *
      *     **Scope:** `read`.
      */
@@ -10908,7 +10908,12 @@ export interface components {
       /** @enum {string} */
       status: "active" | "paused";
       /** @enum {string|null} */
-      paused_reason: "paused_by_member" | "creator_not_member" | "creator_lacks_permission" | null;
+      paused_reason:
+        | "paused_by_member"
+        | "creator_not_member"
+        | "creator_lacks_permission"
+        | "paused_by_pantech"
+        | null;
       /** @description The permission the creator lost, for `creator_lacks_permission`. */
       paused_action: string | null;
       /** @description The member who created it; changes made without asking run as them. */
@@ -10962,7 +10967,7 @@ export interface components {
       proposed: string;
       /** @description The plan a resize moves to, or the advice names. */
       target_plan: string | null;
-      /** @description What the change does to a month's bill, Pantech prices in your account's currency, before VAT; negative is a saving. Null when it cannot be priced. */
+      /** @description What the change does to a month's bill, Pantech prices in your account's currency, before VAT; negative is a saving. Null when it cannot be priced, or when the key's member may not read billing (`billing:Read`). */
       monthly_effect: {
         /**
          * Format: int64
@@ -12831,6 +12836,11 @@ export interface components {
        * @enum {string|null}
        */
       source_list_hidden_reason: "pantech_not_cheaper" | null;
+      /**
+       * @description Why the source's bill, read from the customer's cloud, is not given: `pantech_not_cheaper` when Pantech's monthly estimate, priced by billing in the bill's own currency, is not lower, or cannot be priced in that currency right now. Then source_monthly_minor is null; source_known, source_currency and source_months stay. The other cloud's figure is shown only where Pantech is cheaper. Null when nothing was hidden.
+       * @enum {string|null}
+       */
+      source_bill_hidden_reason: "pantech_not_cheaper" | null;
     } | null;
     MigrationSummary: {
       planned: number;
@@ -37401,6 +37411,8 @@ export interface operations {
        *     `PROPOSAL_EXPIRED`: the proposal is more than 24 hours old.
        *     `PROPOSAL_ALREADY_DECIDED`: the proposal was already approved, rejected or closed.
        *     `PROPOSAL_NOT_APPROVABLE`: the proposal is advice (`new_instance`).
+       *     `GOAL_PAUSED_BY_PANTECH`: Pantech paused this proposal's goal, so nothing of it runs. Contact support; you can still reject the proposal or delete the goal.
+       *     `CONFLICT`: the proposal changed while its operation was asked for. Read it again.
        *     `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request.
        */
       409: {
@@ -38024,6 +38036,7 @@ export interface operations {
       /**
        * @description `CONFLICT`: the goal changed while this request was made. Read it again and retry.
        *     `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request.
+       *     `GOAL_PAUSED_BY_PANTECH`: Pantech paused this goal, and only Pantech support resumes it.
        */
       409: {
         headers: {

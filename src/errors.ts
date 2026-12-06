@@ -357,7 +357,10 @@ export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];
  * usual ones. A proposal that cannot be approved answers `409` with
  * `PROPOSAL_STALE` (read the goal's proposals again), `PROPOSAL_EXPIRED`
  * (past its 24 hours), `PROPOSAL_ALREADY_DECIDED` or `PROPOSAL_NOT_APPROVABLE`
- * (a `new_instance` proposal is advice). `GOAL_PLANNER_UNAVAILABLE` is only
+ * (a `new_instance` proposal is advice), `GOAL_PAUSED_BY_PANTECH` (Pantech
+ * paused its goal: only Pantech support resumes it, though its proposals can
+ * still be rejected) or `CONFLICT` (the proposal changed while its operation
+ * was asked for: read it again). `GOAL_PLANNER_UNAVAILABLE` is only
  * `goals.draft`: everything else about goals still works.
  */
 export const GOAL_ERROR_CODES = [
@@ -366,10 +369,12 @@ export const GOAL_ERROR_CODES = [
   "GOAL_MODE_CREATOR_ONLY",
   "GOAL_DRAFT_INVALID",
   "GOAL_PLANNER_UNAVAILABLE",
+  "GOAL_PAUSED_BY_PANTECH",
   "PROPOSAL_STALE",
   "PROPOSAL_EXPIRED",
   "PROPOSAL_ALREADY_DECIDED",
   "PROPOSAL_NOT_APPROVABLE",
+  "CONFLICT",
   "IDEMPOTENCY_CONFLICT",
   "VALIDATION_FAILED",
 ] as const;
