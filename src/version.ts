@@ -1,2 +1,2 @@
 /** The SDK's version, sent in `User-Agent: pantech-js/<version>`. Kept in step with package.json. */
-export const VERSION = "0.13.0";
+export const VERSION = "0.14.0";

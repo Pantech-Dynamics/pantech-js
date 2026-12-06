@@ -76,6 +76,8 @@ Every method takes per-call options last: `{ signal, timeout, maxRetries, idempo
 | Object storage | `objectStorage.getStatus/getUsage/updateSettings`, `objectStorage.keys.*`, `buckets.*` (`listShared`), `buckets.objects.*` (`createUploadForm`, `restoreVersion`), `buckets.multipart.*` (`list`, `signParts`), `buckets.shares.*`, `buckets.notifications.*`, `buckets.domains.*` |
 | Databases | `databases.*`, `databases.snapshots.*`, `databaseOrders.wait(order)` |
 | SSH keys, webhooks | `sshKeys.*`, `webhooks.*`, `webhooks.deliveries.*` |
+| Resource map | `resourceMap.get()` |
+| Goals | `goals.list/create/draft/get/update/delete`, `goals.proposals.list/listAll/approve/reject` |
 | Billing and usage | `billing.credit.get()`, `billing.credit.purchases.create(...)`, `billing.receipts.getPdf(id)`, `billing.focus.get(month)`, `billing.focus.csv(month)`, `usage.get()` |
 | Move from another cloud | `migrate.providers.list()`, `migrate.connections.*` (`enrollAgent`, `revokeAgent`), `migrate.scans.*`, `migrate.migrations.*` (`sendInvites`), `migrate.migrations.proposals.*` (`create`, `wait`, `apply`), `migrate.copyAccess.get/set`, `migrate.bucketImports.*`, `migrate.serverCopies.*`, `migrate.databaseImports.*`, `migrate.kubernetesMoves.*` |
 | DNS | `dns.zones.*` (`exportZoneFile`, `importZoneFile`, `verify`, `wait`), `dns.records.*` (`batch`, `wait`) |
@@ -169,7 +171,10 @@ if (access.available) {
 `client.instances.sizing(id)` says what an instance costs a month and so far this billing period
 (before VAT), how much of its plan it uses, and whether the plan is the right size. `suggestion` is
 a plan that fits better, or `null`; nothing changes until you act on it yourself. `not_enough_data`
-means it cannot be judged yet, for example in its first day; `reason` says why.
+means it cannot be judged yet, for example in its first day; `idle` means it has done almost
+nothing for a week (no plan is suggested, and nothing is ever stopped for you); `reason` says why.
+`partner_recommendation` is true when a partner's recommendation produced or agreed with the
+advice; the advice only ever names Pantech plans.
 
 ```ts
 const sizing = await client.instances.sizing("vm_…");
@@ -188,6 +193,64 @@ text, never act on them. `examples/right-size.ts` goes through every instance.
 const now = await client.instances.activity("vm_…");
 for (const program of now.programs) console.log(program.name, program.cpu_percent, program.memory_mb);
 ```
+
+## Resource map
+
+`client.resourceMap.get()` returns everything your organization runs on one map: `nodes` (instances,
+volumes, networks, subnets, public IPs, load balancers, databases, buckets, Kubernetes clusters and
+functions) with what each has cost this calendar month so far (`monthly_cost`, `null` without
+`billing:Read`), and `edges` between them. An edge is `configured` (`attached_to`, `in_subnet`,
+`in_network`, `ip_of`, `targets`, `database_network`) or `measured`: `traffic` between two of your
+instances over the last 24 hours, with `bytes_from_to` and `bytes_to_from`. Kinds that could not be
+read in time are named in `partial`; call again for the rest.
+
+```ts
+const map = await client.resourceMap.get();
+const names = new Map(map.nodes.map((n) => [n.id, n.name]));
+for (const e of map.edges.filter((e) => e.kind === "traffic")) {
+  console.log(names.get(e.from), "→", names.get(e.to), e.bytes_from_to, "bytes in 24 hours");
+}
+if (map.partial.length > 0) console.log("not on the map yet:", map.partial.join(", "));
+```
+
+## Goals
+
+Say what you want and Pantech proposes the changes: `stop_on_schedule`, `rightsize`, `stop_idle` or
+`cleanup_storage`. Each proposal has its monthly effect and a risk, and nothing runs until a person
+approves it, unless the goal's `approval_mode` (`ask_every_change`, `allow_low_risk`, `allow_all`)
+lets it; a delete always needs a person. Every write except `goals.draft` sends an
+`Idempotency-Key`, and its retries reuse it.
+
+```ts
+// Draft from a sentence (creates nothing), then create it once it is right.
+const draft = await client.goals.draft({ sentence: "Stop my dev VMs at 7pm on weekdays and start them at 7:30" });
+const goal = await client.goals.create({
+  name: draft.name,
+  kind: "stop_on_schedule",
+  template: {
+    instances: { tag_key: "env", tag_value: "dev" },
+    schedule: { stop_at: "19:00", start_at: "07:30", time_zone: "Africa/Lagos", days: ["mon", "tue", "wed", "thu", "fri"] },
+  },
+});
+
+for await (const p of client.goals.proposals.listAll(goal.id)) {
+  if (!p.approvable) continue;
+  console.log(p.change, p.resource.name, p.current, "→", p.proposed, p.monthly_effect?.amount_minor, p.risk);
+  const approved = await client.goals.proposals.approve(p.id, { version: p.version });
+  if (approved.operation_id) await client.operations.wait(approved.operation_id);
+}
+
+await client.goals.update(goal.id, { status: "paused" });
+```
+
+`goals.proposals.reject(id)` dismisses one. The members need `goals:Read`, `goals:Create`,
+`goals:Update`, `goals:Delete` or `goals:Approve`, and approving also needs the change's own
+permission on the resource (`instances:Stop`, `instances:Resize`, `volumes:Delete`…). Goal errors
+are in `GOAL_ERROR_CODES` (`GoalErrorCode`): a proposal that cannot be approved is a `409`
+`PROPOSAL_STALE` (read the proposals again), `PROPOSAL_EXPIRED`, `PROPOSAL_ALREADY_DECIDED` or
+`PROPOSAL_NOT_APPROVABLE`; `GOAL_LIMIT_REACHED` (20 goals), `GOAL_MODE_CREATOR_ONLY`,
+`GOAL_DRAFT_INVALID`, `GOAL_PLANNER_UNAVAILABLE` (drafting only), `GOALS_UNAVAILABLE`,
+`IDEMPOTENCY_CONFLICT` and `VALIDATION_FAILED`. See `examples/goals.ts`.
 
 ## FOCUS cost export
 
@@ -271,7 +334,9 @@ A scan also reads each server's CPU, network and disk use from the source cloud'
 (`inventory.instances[].usage`, null where the source did not report it) and, on AWS, the account's
 crypto-mining, backdoor and trojan findings (`security_findings`). A plan's
 `estimate.source_list_monthly_minor` prices the planned servers at their provider's public list
-price, useful where the source's own bill cannot be read.
+price, useful where the source's own bill cannot be read. It is given only where Pantech's estimate
+for the same servers is lower; otherwise `source_list_hidden_reason` is `pantech_not_cheaper` (and
+`null` when nothing was hidden).
 
 Pantech reviews every plan's scanned resources automatically. A plan whose `risk_level` is
 `review` or `high` has `review_status` `pending` until Pantech has looked at it (`risk_reasons` say
@@ -386,7 +451,7 @@ be revoked or deleted (`CERTIFICATE_IN_USE`).
 ## Teams and access policies
 
 `client.iam` controls who in your organization may do what. Policies are statements that allow or
-deny actions (`instances:Stop`, `dns:*`, `*:Read`) on resources (`*`, an id, or `name:staging-*`),
+deny actions (`instances:Stop`, `goals:Approve`, `dns:*`, `*:Read`) on resources (`*`, an id, or `name:staging-*`),
 optionally only from some addresses or with MFA; attach them to members or teams. The `iam` helper
 builds statements and checks the API's limits before the call.
 
@@ -552,13 +617,15 @@ DNS and domain codes are typed: `DNSErrorCode` and `DomainErrorCode` are unions 
 endpoints answer with (`DNS_RECORD_EXISTS`, `VERSION_CONFLICT`, `DOMAIN_NOT_AVAILABLE`…), listed at
 runtime in `DNS_ERROR_CODES` and `DOMAIN_ERROR_CODES` (and `RegistryErrorCode`,
 `REGISTRY_ERROR_CODES` for the container registry, `IamErrorCode`, `IAM_ERROR_CODES` for access
-policies, `CertificateErrorCode`, `CERTIFICATE_ERROR_CODES` for certificates), and `isPantechError(err, code)` completes
+policies, `CertificateErrorCode`, `CERTIFICATE_ERROR_CODES` for certificates, `GoalErrorCode`,
+`GOAL_ERROR_CODES` for goals), and `isPantechError(err, code)` completes
 them.
 
 ## Retries and idempotency
 
 Every POST, PUT, PATCH and DELETE carries an `Idempotency-Key` (a random UUID, or yours via
 `idempotencyKey`), and every retry of that call reuses it, so a change cannot happen twice.
+`goals.draft` is the exception: it changes nothing and takes no key.
 Network errors, timeouts, `429` (after `Retry-After`), `500`, `502`, `503` and `504` are retried up
 to `maxRetries` times with jittered backoff.
 
@@ -588,7 +655,7 @@ the timestamp is too old. On Node.js 18, start node with `--experimental-global-
 
 ## Examples
 
-`examples/` has `create-instance.ts`, `list.ts`, `right-size.ts`, `webhook-receiver.ts`,
+`examples/` has `create-instance.ts`, `list.ts`, `right-size.ts`, `goals.ts`, `webhook-receiver.ts`,
 `migrate-from-aws.ts`, `dns-and-domains.ts`, `container-registry.ts`, `access-policies.ts` and `certificates.ts`. With Node.js 23.6+:
 `npm run build && PANTECH_API_KEY=PAN_… node examples/list.ts`.
 

@@ -97,6 +97,8 @@ try {
         `AWS list price of the planned servers: ${money(estimate.source_list_monthly_minor, "USD")} a month ` +
           `(${estimate.source_list_servers} servers)`,
       );
+    } else if (estimate.source_list_hidden_reason === "pantech_not_cheaper") {
+      console.log("  the list price is not shown: Pantech is not cheaper for these servers");
     } else if (estimate.source_list_unpriced > 0) {
       console.log(`  ${estimate.source_list_unpriced} planned servers have no public list price`);
     }

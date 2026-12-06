@@ -6,6 +6,29 @@ until then.
 
 ## Unreleased
 
+## 0.14.0 (2026-12-06)
+
+- Goals: `goals.list()`, `create`, `draft` (one sentence into a goal to confirm; it creates nothing and sends no
+  Idempotency-Key), `get`, `update` (pause, resume or change `approval_mode`) and `delete`; `goals.proposals.list(goalId,
+  { cursor, limit })`, `listAll`, `approve(proposalId, { version })` and `reject(proposalId)`. Types `Goal`,
+  `GoalTemplate`, `GoalTemplateInput`, `GoalDraft`, `GoalProposal`, `GoalList`, `GoalProposalList` and the request bodies,
+  with `GoalKind`, `GoalApprovalMode`, `GoalProposalState` and `GoalProposalChange`.
+- `GOAL_ERROR_CODES` (`GoalErrorCode`), accepted by `isPantechError`: `GOAL_LIMIT_REACHED`, `GOAL_MODE_CREATOR_ONLY`,
+  `PROPOSAL_STALE`, `PROPOSAL_EXPIRED`, `PROPOSAL_ALREADY_DECIDED`, `PROPOSAL_NOT_APPROVABLE`, `IDEMPOTENCY_CONFLICT`,
+  `VALIDATION_FAILED`, `GOAL_DRAFT_INVALID`, `GOAL_PLANNER_UNAVAILABLE` and `GOALS_UNAVAILABLE`.
+- `resourceMap.get()`: every resource with what it has cost this month, and how they connect (`ResourceMap`,
+  `ResourceMapNode`, `ResourceMapEdge`, `ResourceMapNodeKind`, `ResourceMapEdgeKind`): configured links and measured
+  traffic between your instances, with `partial` naming kinds that could not be read in time.
+- Instance sizing carries `partner_recommendation`, true when a partner's recommendation produced or agreed with the
+  advice, and `verdict` can be `idle`: the instance has done almost nothing for a week, and no plan is suggested.
+- Migration estimates carry `source_list_hidden_reason`: `pantech_not_cheaper` when a list price was found but is not
+  given because Pantech is not cheaper for the same servers, else null.
+- `APIRequest.noIdempotencyKey` sends a POST without an Idempotency-Key.
+- `examples/goals.ts` drafts a goal, creates it and lists its proposals; `examples/migrate-from-aws.ts` says when the list
+  price is hidden. Access policies take the `goals:Read`, `goals:Create`, `goals:Update`, `goals:Delete` and
+  `goals:Approve` actions.
+- The vendored spec follows the current public API.
+
 ## 0.13.0 (2026-12-04)
 
 - `instances.sizing(instanceId)`: what an instance costs a month and so far this billing period, how much of its plan it uses,
