@@ -2916,7 +2916,7 @@ export interface paths {
     };
     /**
      * Get instance size advice
-     * @description What the instance costs, what it uses, and whether its size fits. `verdict` is `right_size`, `too_small`, `too_big` or `not_enough_data` (less than 24 hours of measurements, memory not measured inside the instance, or no prices to compare right now), and `reason` says why in one sentence. `suggestion` names a plan to move to, with its price, or is null. `how` is `resize` when the instance can grow in place, or `new_instance` for a smaller plan: a disk cannot shrink, so moving down means creating a new instance and moving your data. Prices are what this account pays. `source` is `measured_in_vm` when the figures were measured inside the instance, else `measured_by_platform`.
+     * @description What the instance costs, what it uses, and whether its size fits. `verdict` is `right_size`, `too_small`, `too_big`, `not_enough_data` (less than 24 hours of measurements, memory not measured inside the instance, or no prices to compare right now) or `idle` (it has done almost nothing for a week: no plan is suggested, and nothing is ever stopped for you), and `reason` says why in one sentence. `partner_recommendation` is true when a partner's recommendation produced or agreed with this advice; the advice only ever names Pantech plans, and the reason is always Pantech's. `suggestion` names a plan to move to, with its price, or is null. `how` is `resize` when the instance can grow in place, or `new_instance` for a smaller plan: a disk cannot shrink, so moving down means creating a new instance and moving your data. Prices are what this account pays. `source` is `measured_in_vm` when the figures were measured inside the instance, else `measured_by_platform`.
      *
      *     **Scope:** `read`.
      */
@@ -4925,6 +4925,34 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/resource-map": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the resource map
+     * @description Everything your organization runs, what each resource has cost this month, and how the resources connect, in one call. It answers within 3 seconds.
+     *
+     *     `nodes` are your instances, volumes, VPC networks, subnets, public IPs, load balancers, managed databases, buckets, Kubernetes clusters and functions. Deleted ones are left out. `monthly_cost` is what the resource has cost this calendar month so far (UTC), before VAT: the same figure as `GET /usage/by-resource?period=month`. It is null when billing could not answer in time, or when the key's member may not read billing.
+     *
+     *     `edges` link two nodes. `how_known` is `configured` when the link comes from the resources' own settings: a volume attached to an instance, something placed in a subnet or a network, a public IP on an instance or a load balancer, a load balancer's targets, a database's subnet. It is `measured` for `traffic` between two of your own instances over the last 24 hours, with the bytes sent each way. Traffic to or from anything else is never shown.
+     *
+     *     The key's member needs `instances:Read`. Each other kind is on the map only where they may read it (`volumes:Read`; `networks:Read` for networks, subnets and public IPs; `load_balancers:Read`; `databases:Read`; `object_storage:Read`; `kubernetes:Read`; `functions:Read`), and costs need `billing:Read`. A kind that could not be read in time is left out and named in `partial`, and the map still answers: call again for the rest.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getResourceMap"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/volumes": {
     parameters: {
       query?: never;
@@ -6277,6 +6305,187 @@ export interface paths {
      *     **Scope:** `read`.
      */
     get: operations["downloadKubernetesMoveManifests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/goal-proposals/{proposal_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve a proposal
+     * @description Approves one change a goal proposed, at the `version` you read, and runs it at once through the resource's own operation (stop, start, resize or delete), as the key's member, with an `Idempotency-Key` of its own. The answer is the proposal: `running` with its `operation_id` (follow it with `GET /operations/{operation_id}`), `failed` with a `failure_code` when the operation was refused, or still `approved` when it could not be asked for yet (it is asked again within a minute). The proposal then follows its operation to `done` or `failed`.
+     *
+     *     The key's member needs `goals:Approve` **and** the change's own permission on that resource: `instances:Stop`, `instances:Start`, `instances:Resize`, `volumes:Delete` or `snapshots:Delete`, decided now, not when the goal was made. A delete also needs an AI app's key to have the `delete` scope.
+     *
+     *     A proposal is approved once. Approving another `version` than its current one, or one whose resource changed since it was proposed, is `409 PROPOSAL_STALE`; one past its 24 hours is `409 PROPOSAL_EXPIRED`; one already decided is `409 PROPOSAL_ALREADY_DECIDED`. A `new_instance` proposal is advice and cannot be approved (`409 PROPOSAL_NOT_APPROVABLE`).
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["approveGoalProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/goal-proposals/{proposal_id}/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reject a proposal
+     * @description Closes an open proposal without running it; advice is dismissed this way. It needs what approving it would: `goals:Approve` and the change's own permission on the resource. A rejected change for the same resource is not proposed again until the resource changes, or a week has passed.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["rejectGoalProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/goals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List goals
+     * @description Your organization's goals that are not deleted, newest first: each a kind of change you want (`stop_on_schedule`, `rightsize`, `stop_idle`, `cleanup_storage`) with its filled template and approval mode. Only goals the key's member may read (`goals:Read`) are listed.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listGoals"];
+    put?: never;
+    /**
+     * Create a goal
+     * @description Sets a goal. Pantech evaluates it every 15 minutes (a schedule at its minute) and proposes changes, one each, shown as `current → proposed` with the monthly effect in your account's currency and a risk (`low`, `medium`, `high`). Nothing changes until a proposal is approved, unless `approval_mode` lets it run without asking:
+     *
+     *     - `ask_every_change` (default): a person approves every change.
+     *     - `allow_low_risk`: a schedule's stops and starts run by themselves, as the goal's creator.
+     *     - `allow_all`: every change but a delete runs by itself, as the goal's creator. A delete is always `high` risk and always needs a person.
+     *
+     *     Kinds and their template:
+     *
+     *     - `stop_on_schedule`: `instances` by `instance_ids` or `tag_key` (never `all`) and `schedule` (`stop_at`, `start_at` as `HH:MM`, `time_zone`, default your organization's: Africa/Lagos in Nigeria, UTC elsewhere; `days`, default every day). Risk `low`.
+     *     - `rightsize`: `instances`. A VM that really struggles gets a `resize_instance` proposal to the suggested plan (risk `medium`); one that is too big gets `new_instance` advice naming a smaller, cheaper plan, which is never done for you.
+     *     - `stop_idle`: `instances`. A VM that did almost nothing for a week gets a `stop_instance` proposal (risk `medium`).
+     *     - `cleanup_storage`: `volumes` (volumes unattached for 14 days) and/or `snapshots` (snapshots older than 30 days, not a schedule's or a database's). Deletes, risk `high`.
+     *
+     *     Resources under a legal or other hold, and anything of a suspended account, are never proposed, and are checked again before any change runs. At most 20 goals per organization, 200 open proposals, and 50 new proposals per goal each run.
+     *
+     *     The key's member needs `goals:Create` and every permission its kind can use: `instances:Stop` and `instances:Start` for a schedule, `instances:Resize` for rightsize, `instances:Stop` for stop_idle, `volumes:Delete` and/or `snapshots:Delete` for cleanup.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createGoal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/goals/draft": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Draft a goal from a sentence
+     * @description Turns one sentence ("stop my dev VMs at 7pm on weekdays") into a goal for you to confirm: a kind and its filled template, with `approval_mode` always `ask_every_change`. It creates nothing; create the goal with `POST /goals` once it is right. Pantech's planner only chooses a kind and fills its template; your instances' names and tags reach it only as data, and its answer must fit the kind's template exactly and name only your organization's instances, or the answer is `422 GOAL_DRAFT_INVALID`.
+     *
+     *     It makes nothing, so it takes no `Idempotency-Key`. The key's member needs `goals:Create`.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["draftGoal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/goals/{goal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a goal
+     * @description One goal. A paused goal says why in `paused_reason`: `paused_by_member`, `creator_not_member` (its creator left the organization, so nothing may run as them) or `creator_lacks_permission` (they may no longer make a change it would run without asking; `paused_action` names it).
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getGoal"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete a goal
+     * @description Deletes a goal. Its open proposals are withdrawn (`rejected`); proposals already approved run to their end. The key's member needs `goals:Delete`.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
+     *
+     *     **Scope:** `write`.
+     */
+    delete: operations["deleteGoal"];
+    options?: never;
+    head?: never;
+    /**
+     * Pause, resume or change a goal
+     * @description Pauses (`status: paused`) or resumes (`status: active`) a goal, or changes its `approval_mode`. Letting a goal run changes without asking (`allow_low_risk`, `allow_all`) is for its creator alone, since those changes run as the creator; anyone who may update it can set it back to `ask_every_change`. The key's member needs `goals:Update`.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateGoal"];
+    trace?: never;
+  };
+  "/public/v1/goals/{goal_id}/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a goal's proposals
+     * @description The changes a goal proposed, newest first, in every state: `open` (waiting for a person), `approved`, `running` (its operation is under way), `done`, `failed`, `rejected`, `expired` (not approved within 24 hours) or `stale` (the resource changed, or may no longer be touched). `approvable` is true for an open proposal that can be approved; `new_instance` proposals are advice and never are.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listGoalProposals"];
     put?: never;
     post?: never;
     delete?: never;
@@ -10197,7 +10406,7 @@ export interface components {
        * @description Whether the size fits what the instance does.
        * @enum {string}
        */
-      verdict: "right_size" | "too_small" | "too_big" | "not_enough_data";
+      verdict: "right_size" | "too_small" | "too_big" | "not_enough_data" | "idle";
       /** @description Why, in one sentence. */
       reason: string;
       /** @description The plan to move to; null when there is none to suggest. */
@@ -10218,6 +10427,8 @@ export interface components {
       source: "measured_in_vm" | "measured_by_platform";
       /** @description When the figures were read (RFC 3339). */
       as_of: string;
+      /** @description A partner's recommendation produced or agreed with this advice. */
+      partner_recommendation: boolean;
     };
     InstanceActivity: {
       /** @description When the figures were measured (RFC 3339). */
@@ -10588,6 +10799,211 @@ export interface components {
       network_count?: number;
       /** @description Snapshot storage in GB. */
       snapshot_gb?: number;
+    };
+    /** @description A kind's filled template. Which fields a kind takes is fixed: `instances` for every kind but `cleanup_storage`, `schedule` only for `stop_on_schedule`, `volumes` and `snapshots` only for `cleanup_storage`; a field a kind does not take is null or false. */
+    GoalTemplate: {
+      /** @description Which instances: exactly one of `all`, `instance_ids` or `tag_key`. */
+      instances: {
+        /** @description Every instance of the organization. Not for a schedule. */
+        all: boolean;
+        /** @description At most 100 of your instances' ids. */
+        instance_ids: string[];
+        /** @description Instances carrying this tag. */
+        tag_key: string | null;
+        /** @description With `tag_key`: only this value; any value when empty. */
+        tag_value: string | null;
+      } | null;
+      /** @description A daily stop and start. */
+      schedule: {
+        /**
+         * @description `HH:MM`, 24-hour, in `time_zone`.
+         * @example 19:00
+         */
+        stop_at: string;
+        /**
+         * @description `HH:MM`, 24-hour, in `time_zone`.
+         * @example 07:00
+         */
+        start_at: string;
+        /**
+         * @description An IANA time zone; your organization's (Africa/Lagos in Nigeria, UTC elsewhere) when left empty.
+         * @example Africa/Lagos
+         */
+        time_zone: string;
+        /** @description The days it runs; every day when empty. */
+        days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+      } | null;
+      /** @description Propose deleting volumes unattached for 14 days. */
+      volumes: boolean;
+      /** @description Propose deleting snapshots older than 30 days. */
+      snapshots: boolean;
+    };
+    /** @description A kind's template: see `POST /goals` for which fields each kind takes. */
+    GoalTemplateInput: {
+      /** @description Exactly one of `all`, `instance_ids` or `tag_key`. */
+      instances?: {
+        all?: boolean;
+        instance_ids?: string[];
+        /** @example env */
+        tag_key?: string;
+        /** @example dev */
+        tag_value?: string;
+      };
+      schedule?: {
+        /** @example 19:00 */
+        stop_at: string;
+        /** @example 07:00 */
+        start_at: string;
+        /** @example Africa/Lagos */
+        time_zone?: string;
+        days?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+      };
+      volumes?: boolean;
+      snapshots?: boolean;
+    };
+    CreateGoalRequest: {
+      /**
+       * @description 1 to 100 characters, for you; it never reaches an action.
+       * @example Dev VMs at night
+       */
+      name: string;
+      /** @enum {string} */
+      kind: "stop_on_schedule" | "rightsize" | "stop_idle" | "cleanup_storage";
+      template: components["schemas"]["GoalTemplateInput"];
+      /**
+       * @description Defaults to `ask_every_change`.
+       * @enum {string}
+       */
+      approval_mode?: "ask_every_change" | "allow_low_risk" | "allow_all";
+    };
+    /** @description Set one or both. */
+    UpdateGoalRequest: {
+      /** @enum {string} */
+      status?: "active" | "paused";
+      /** @enum {string} */
+      approval_mode?: "ask_every_change" | "allow_low_risk" | "allow_all";
+    };
+    DraftGoalRequest: {
+      /**
+       * @description What you want, in one sentence.
+       * @example Stop my dev VMs at 7pm on weekdays and start them at 7:30
+       */
+      sentence: string;
+    };
+    ApproveGoalProposalRequest: {
+      /** @description The proposal's `version` as you read it. */
+      version: number;
+    };
+    /** @description Empty. */
+    RejectGoalProposalRequest: Record<string, never>;
+    Goal: {
+      /** @description `goal_…`. */
+      id: string;
+      name: string;
+      /** @enum {string} */
+      kind: "stop_on_schedule" | "rightsize" | "stop_idle" | "cleanup_storage";
+      template: components["schemas"]["GoalTemplate"];
+      /** @enum {string} */
+      approval_mode: "ask_every_change" | "allow_low_risk" | "allow_all";
+      /** @enum {string} */
+      status: "active" | "paused";
+      /** @enum {string|null} */
+      paused_reason: "paused_by_member" | "creator_not_member" | "creator_lacks_permission" | null;
+      /** @description The permission the creator lost, for `creator_lacks_permission`. */
+      paused_action: string | null;
+      /** @description The member who created it; changes made without asking run as them. */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+      version: number;
+    };
+    GoalList: {
+      data: components["schemas"]["Goal"][];
+      /** @description Always null: this list is returned whole (at most 20). */
+      next_cursor: string | null;
+    };
+    GoalDraft: {
+      name: string;
+      /** @enum {string} */
+      kind: "stop_on_schedule" | "rightsize" | "stop_idle" | "cleanup_storage";
+      template: components["schemas"]["GoalTemplate"];
+      /**
+       * @description Always `ask_every_change` in a draft.
+       * @enum {string}
+       */
+      approval_mode: "ask_every_change";
+    };
+    GoalProposal: {
+      /** @description `gprop_…`. */
+      id: string;
+      goal_id: string;
+      /**
+       * @description `new_instance` is advice: a smaller plan is a new instance only you can create.
+       * @enum {string}
+       */
+      change:
+        | "stop_instance"
+        | "start_instance"
+        | "resize_instance"
+        | "new_instance"
+        | "delete_volume"
+        | "delete_snapshot";
+      resource: {
+        /** @enum {string} */
+        type: "instance" | "volume" | "snapshot";
+        id: string;
+        name: string;
+      };
+      /** @description What it is now: a state (`running`, `unattached`) or a plan. */
+      current: string;
+      /** @description What it would be: a state (`stopped`, `deleted`) or a plan. */
+      proposed: string;
+      /** @description The plan a resize moves to, or the advice names. */
+      target_plan: string | null;
+      /** @description What the change does to a month's bill, Pantech prices in your account's currency, before VAT; negative is a saving. Null when it cannot be priced. */
+      monthly_effect: {
+        /**
+         * Format: int64
+         * @description Minor units: kobo for NGN, cents for USD.
+         */
+        amount_minor: number;
+        /** @enum {string} */
+        currency: "NGN" | "USD";
+      } | null;
+      /** @enum {string} */
+      risk: "low" | "medium" | "high";
+      /** @enum {string} */
+      state: "open" | "approved" | "running" | "done" | "failed" | "rejected" | "expired" | "stale";
+      /** @description True for an open proposal that can be approved now. */
+      approvable: boolean;
+      /**
+       * Format: date-time
+       * @description 24 hours after it was made.
+       */
+      expires_at: string;
+      /** @description Who approved or rejected it; `system:goals` when it was withdrawn. */
+      decided_by: string | null;
+      /** Format: date-time */
+      decided_at: string | null;
+      /** @description It ran without asking, as the goal's creator. */
+      auto_approved: boolean;
+      /** @description The one operation it ran. */
+      operation_id: string | null;
+      /** @description Why it failed, such as `not_permitted`, `instance_busy`, `resource_gone` or `operation_failed`. */
+      failure_code: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** @description Name it when approving. */
+      version: number;
+    };
+    GoalProposalList: {
+      data: components["schemas"]["GoalProposal"][];
+      /** @description Pass as `cursor` for the next page; null on the last. */
+      next_cursor: string | null;
     };
     /** @description Every error is an RFC 9457 problem document (`application/problem+json`). */
     Problem: {
@@ -11089,6 +11505,84 @@ export interface components {
         /** Format: int64 */
         cost_minor?: number;
       }[];
+    };
+    ResourceMap: {
+      /** @description Every resource on the map, by kind and then name. */
+      nodes: components["schemas"]["ResourceMapNode"][];
+      /** @description The links between nodes. Both ends of every edge are in `nodes`. */
+      edges: components["schemas"]["ResourceMapEdge"][];
+      /** @description The kinds that could not be read in time and are missing from `nodes`, and `traffic` when the measured edges are missing. Empty when the map is complete. */
+      partial: (
+        | "instance"
+        | "volume"
+        | "network"
+        | "subnet"
+        | "public_ip"
+        | "load_balancer"
+        | "database"
+        | "bucket"
+        | "kubernetes_cluster"
+        | "function"
+        | "traffic"
+      )[];
+    };
+    ResourceMapNode: {
+      /** @description The resource's id. */
+      id: string;
+      /** @enum {string} */
+      kind:
+        | "instance"
+        | "volume"
+        | "network"
+        | "subnet"
+        | "public_ip"
+        | "load_balancer"
+        | "database"
+        | "bucket"
+        | "kubernetes_cluster"
+        | "function";
+      /** @description The resource's name; a public IP's is its address. */
+      name: string;
+      /** @description The resource's state as its own endpoint reports it, such as `running`, `stopped` or `active`. */
+      status: string;
+      /** @description The zone the resource is in; null for a bucket, which belongs to a region. */
+      zone: string | null;
+      /** @description What the resource has cost this calendar month so far, before VAT; null when billing could not answer in time or the key's member may not read billing. */
+      monthly_cost: {
+        /**
+         * Format: int64
+         * @description Minor units: kobo for NGN, cents for USD.
+         */
+        amount_minor: number;
+        /** @enum {string} */
+        currency: "NGN" | "USD";
+      } | null;
+    };
+    ResourceMapEdge: {
+      /** @description A node's id. */
+      from: string;
+      /** @description A node's id. */
+      to: string;
+      /**
+       * @description `attached_to`: a volume attached to an instance. `in_subnet`: an instance, load balancer or Kubernetes cluster in a subnet. `in_network`: a subnet in its VPC network, or something placed in a network without a subnet. `ip_of`: a public IP on an instance or a load balancer. `targets`: a load balancer sending traffic to an instance. `database_network`: a managed database in a subnet. `traffic`: two of your instances exchanged data over the last 24 hours.
+       * @enum {string}
+       */
+      kind: "attached_to" | "in_subnet" | "in_network" | "ip_of" | "targets" | "database_network" | "traffic";
+      /**
+       * @description `configured` from the resources' settings, `measured` from the traffic recorded over the last 24 hours.
+       * @enum {string}
+       */
+      how_known: "configured" | "measured";
+      /**
+       * Format: int64
+       * @description Bytes `from` sent `to` over the last 24 hours; null on a configured edge.
+       */
+      bytes_from_to: number | null;
+      /**
+       * Format: int64
+       * @description Bytes `to` sent back to `from` over the last 24 hours; null on a configured edge.
+       */
+      bytes_to_from: number | null;
     };
     CreateCreditPurchaseRequest: {
       /**
@@ -12324,7 +12818,7 @@ export interface components {
        * @enum {string}
        */
       source_scope: "whole_account";
-      /** @description True when every planned server's source machine was priced at its provider's public on-demand list price. */
+      /** @description True when every planned server's source machine was priced at its provider's public on-demand list price, and Pantech's monthly estimate for the same servers is lower. */
       source_list_priced: boolean;
       /** @description The planned servers' source machines at their provider's public on-demand list price, in USD cents over a 730-hour month. Null unless source_list_priced. Useful where the source's own bill cannot be read. */
       source_list_monthly_minor: number | null;
@@ -12332,6 +12826,11 @@ export interface components {
       source_list_servers: number;
       /** @description Planned servers with no list price (an unsupported provider or an unknown machine type); they are never estimated. */
       source_list_unpriced: number;
+      /**
+       * @description Why a list price that was found is not given: `pantech_not_cheaper` when Pantech's monthly estimate for the same servers is not lower, or cannot be read right now. The other cloud's price is shown only where Pantech is cheaper. Null when nothing was hidden; the server counts are given either way.
+       * @enum {string|null}
+       */
+      source_list_hidden_reason: "pantech_not_cheaper" | null;
     } | null;
     MigrationSummary: {
       planned: number;
@@ -31888,6 +32387,51 @@ export interface operations {
       };
     };
   };
+  getResourceMap: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The resource map. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResourceMap"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not read this organization's instances. Use a key created by a member who can.
+       *     `ACCESS_DENIED`: the key's member lacks `instances:Read`; `detail` names the action.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off for this key or client.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
   listVolumes: {
     parameters: {
       query?: {
@@ -36766,6 +37310,829 @@ export interface operations {
       429: components["responses"]["RateLimited"];
       /**
        * @description `MIGRATE_UNAVAILABLE`: Pantech Migrate is not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  approveGoalProposal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The proposal's id (`gprop_…`). */
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApproveGoalProposalRequest"];
+      };
+    };
+    responses: {
+      /** @description The proposal after the approval. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoalProposal"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Approve`, or the change's own action on this resource (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `INSUFFICIENT_DELETE_SCOPE`: the change is a delete and this AI app's key lacks the `delete` scope.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no goal proposal with this id in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `PROPOSAL_STALE`: the resource changed since this was proposed, or `version` is not the proposal's current one. Read the goal's proposals again.
+       *     `PROPOSAL_EXPIRED`: the proposal is more than 24 hours old.
+       *     `PROPOSAL_ALREADY_DECIDED`: the proposal was already approved, rejected or closed.
+       *     `PROPOSAL_NOT_APPROVABLE`: the proposal is advice (`new_instance`).
+       *     `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: `version` is missing; `errors` names it.
+       *     `UNKNOWN_FIELD`: the body names a field this request does not take.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  rejectGoalProposal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The proposal's id (`gprop_…`). */
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RejectGoalProposalRequest"];
+      };
+    };
+    responses: {
+      /** @description The rejected proposal. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoalProposal"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Approve`, or the change's own action on this resource (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no goal proposal with this id in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `PROPOSAL_ALREADY_DECIDED`: the proposal was already approved, rejected or closed.
+       *     `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `UNKNOWN_FIELD`: the body names a field; this request takes none. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listGoals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The goals. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoalList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Read` on this goal (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createGoal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateGoalRequest"];
+      };
+    };
+    responses: {
+      /** @description The goal; or the original one on a replay. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          /** @description The goal's URL. */
+          Location?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Goal"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Create`, or a permission the goal's kind uses (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `GOAL_LIMIT_REACHED`: your organization already has 20 goals. Delete one first.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid, or the template does not fit the kind; `errors` names each field (`template.instances.instance_ids[0]`, `template.schedule.stop_at`, …), including instance ids that are not your organization's (`NOT_FOUND`).
+       *     `UNKNOWN_FIELD`: the body names a field this request does not take.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  draftGoal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DraftGoalRequest"];
+      };
+    };
+    responses: {
+      /** @description The draft, for you to confirm. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoalDraft"];
+        };
+      };
+      /** @description `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Create` (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: `sentence` is missing, longer than 500 characters or not printable text.
+       *     `GOAL_DRAFT_INVALID`: the sentence could not be turned into a goal. Say it another way, or choose a kind and fill in its fields.
+       *     `UNKNOWN_FIELD`: the body names a field this request does not take.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOAL_PLANNER_UNAVAILABLE`: drafting from a sentence is not available right now. Everything else about goals works: choose a kind and fill in its fields.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getGoal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The goal's id (`goal_…`). */
+        goal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The goal. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Goal"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Read` on this goal (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no goal with this id in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteGoal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The goal's id (`goal_…`). */
+        goal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Delete` on this goal (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `INSUFFICIENT_DELETE_SCOPE`: this AI app's key lacks the `delete` scope.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no goal with this id in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `CONFLICT`: the goal changed while this request was made. Retry.
+       *     `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  updateGoal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The goal's id (`goal_…`). */
+        goal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateGoalRequest"];
+      };
+    };
+    responses: {
+      /** @description The goal. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Goal"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Update` on this goal (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `GOAL_MODE_CREATOR_ONLY`: only the goal's creator can let it run changes without asking.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no goal with this id in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `CONFLICT`: the goal changed while this request was made. Read it again and retry.
+       *     `IDEMPOTENCY_CONFLICT`: the `Idempotency-Key` was used for a different request.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: neither `status` nor `approval_mode` is set, or one is not an allowed value; `errors` names it.
+       *     `UNKNOWN_FIELD`: the body names a field this request does not take.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listGoalProposals: {
+    parameters: {
+      query?: {
+        /** @description Items per page, 1 to 100. Defaults to 50. */
+        limit?: components["parameters"]["Limit"];
+        /** @description The previous page's `next_cursor`, to get the next page. Leave out for the first page; keep the other parameters the same. */
+        cursor?: components["parameters"]["Cursor"];
+      };
+      header?: never;
+      path: {
+        /** @description The goal's id (`goal_…`). */
+        goal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proposals. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoalProposalList"];
+        };
+      };
+      /**
+       * @description `INVALID_CURSOR`: the cursor is not valid for this list. Start again without a cursor.
+       *     `INVALID_LIMIT`: `limit` is not a whole number from 1 to 100.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Read` on this goal (`detail` names the action). Ask an owner or admin to grant it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `NOT_FOUND`: no goal with this id in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `GOALS_UNAVAILABLE`: goals are not available right now. Try again later.
        *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        */
       503: {
