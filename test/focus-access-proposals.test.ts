@@ -230,6 +230,25 @@ describe("migration review and estimates", () => {
     expect(m.review_status).toBe("pending");
     expect(m.risk_reasons[0]?.code).toBe("gpu_instances");
     expect(m.estimate?.source_list_monthly_minor).toBe(6074);
+    expect(m.estimate?.source_list_hidden_reason).toBeUndefined();
+  });
+
+  it("says why a list price that was found is not given", async () => {
+    const { client } = mockClient(() =>
+      json(200, {
+        id: "mig_1",
+        estimate: {
+          source_list_priced: false,
+          source_list_monthly_minor: null,
+          source_list_servers: 2,
+          source_list_unpriced: 0,
+          source_list_hidden_reason: "pantech_not_cheaper",
+        },
+      }),
+    );
+    const m = await client.migrate.migrations.get("mig_1");
+    expect(m.estimate?.source_list_hidden_reason).toBe("pantech_not_cheaper");
+    expect(m.estimate?.source_list_monthly_minor).toBeNull();
   });
 
   it("surfaces MIGRATION_REVIEW_REQUIRED on a move", async () => {
