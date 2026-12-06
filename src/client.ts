@@ -318,8 +318,12 @@ export class Pantech {
         attemptSignal.done();
       }
       const retryAfter = parseRetryAfter(res.headers.get("retry-after"));
-      if (canRetry && RETRY_STATUSES.has(res.status) && (!req.noRetry || res.status === 429)) {
-        await sleep(retryAfter !== undefined ? Math.min(retryAfter, MAX_RETRY_AFTER_MS) : backoff(attempt), signal);
+      // A Retry-After longer than MAX_RETRY_AFTER_MS (a daily bound, such as
+      // goal drafts) is not slept through: a sooner retry would only be
+      // refused again, so the error, with its retryAfter, is thrown at once.
+      const tooLong = retryAfter !== undefined && retryAfter > MAX_RETRY_AFTER_MS;
+      if (canRetry && !tooLong && RETRY_STATUSES.has(res.status) && (!req.noRetry || res.status === 429)) {
+        await sleep(retryAfter ?? backoff(attempt), signal);
         continue;
       }
       throw errorFromResponse(

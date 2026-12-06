@@ -5,6 +5,7 @@ import {
   type GoalProposal,
   InternalServerError,
   isPantechError,
+  RateLimitError,
   ValidationError,
 } from "../src/index.ts";
 import { json, mockClient, problem } from "./helpers.ts";
@@ -106,6 +107,26 @@ describe("goals", () => {
     expect(calls[0]?.body).toEqual({ sentence: "Stop my dev VMs at 7pm on weekdays" });
     expect(calls[0]?.headers.get("idempotency-key")).toBeNull();
     expect(d.approval_mode).toBe("ask_every_change");
+  });
+
+  it("does not retry a draft past the organization's daily bound", async () => {
+    const draft = { name: "n", kind: "stop_idle", template, approval_mode: "ask_every_change" };
+    const limited = (after: string) =>
+      new Response(JSON.stringify({ status: 429, code: "RATE_LIMITED", detail: "Too many goal drafts." }), {
+        status: 429,
+        headers: { "content-type": "application/problem+json", "retry-after": after },
+      });
+    const daily = mockClient((_, i) => (i === 0 ? limited("3600") : json(200, draft)));
+    const err = await daily.client.goals.draft({ sentence: "stop idle VMs" }).catch((e) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect(err.code).toBe("RATE_LIMITED");
+    expect(err.retryAfterSeconds).toBe(3600);
+    expect(daily.calls).toHaveLength(1);
+
+    const short = mockClient((_, i) => (i === 0 ? limited("0") : json(200, draft)));
+    await expect(short.client.goals.draft({ sentence: "stop idle VMs" })).resolves.toMatchObject({ kind: "stop_idle" });
+    expect(short.calls).toHaveLength(2);
+    expect(short.calls.every((c) => c.headers.get("idempotency-key") === null)).toBe(true);
   });
 
   it("refuses a dot-segment id before sending anything", async () => {

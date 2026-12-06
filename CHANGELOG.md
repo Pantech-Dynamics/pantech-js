@@ -28,6 +28,9 @@ until then.
   `pantech_not_cheaper` when the source's bill was read but is not given because Pantech is not cheaper in that bill's
   currency (then `source_monthly_minor` is null), else null.
 - `APIRequest.noIdempotencyKey` sends a POST without an Idempotency-Key.
+- `goals.draft` is bounded per organization (5 a minute, 100 a day): `429 RATE_LIMITED`, a `RateLimitError` with
+  `retryAfterSeconds`. A 429 or 503 whose `Retry-After` is longer than a minute is no longer retried after a capped
+  wait, which would only be refused again: the error is thrown at once.
 - A resource id of `.` or `..` is refused before anything is sent: `encodeURIComponent` leaves dots alone, and the URL
   parser would resolve such a segment to another route.
 - `examples/goals.ts` drafts a goal, creates it and lists its proposals; `examples/migrate-from-aws.ts` says when the list

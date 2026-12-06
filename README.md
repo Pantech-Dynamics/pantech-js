@@ -254,7 +254,10 @@ are in `GOAL_ERROR_CODES` (`GoalErrorCode`): a proposal that cannot be approved 
 resumes it, and its proposals can still be rejected) or `CONFLICT` (the proposal changed while its
 operation was asked for); `GOAL_LIMIT_REACHED` (20 goals), `GOAL_MODE_CREATOR_ONLY`,
 `GOAL_DRAFT_INVALID`, `GOAL_PLANNER_UNAVAILABLE` (drafting only), `GOALS_UNAVAILABLE`,
-`IDEMPOTENCY_CONFLICT` and `VALIDATION_FAILED`. See `examples/goals.ts`.
+`IDEMPOTENCY_CONFLICT` and `VALIDATION_FAILED`. An organization may draft 5 goals a minute and 100 a
+day: past that `goals.draft` throws a `RateLimitError` (`RATE_LIMITED`) with `retryAfterSeconds`; a
+wait of up to a minute is retried for you, a longer one is thrown at once. A delete approved with an
+AI app's key also needs its `delete` scope (`403 INSUFFICIENT_SCOPE`). See `examples/goals.ts`.
 
 ## FOCUS cost export
 

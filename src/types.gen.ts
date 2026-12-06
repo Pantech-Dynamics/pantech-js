@@ -6332,7 +6332,7 @@ export interface paths {
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
      *
-     *     **Scope:** `write`.
+     *     **Scope:** `write`; a delete also `delete` from an AI app's key.
      */
     post: operations["approveGoalProposal"];
     delete?: never;
@@ -6352,11 +6352,11 @@ export interface paths {
     put?: never;
     /**
      * Reject a proposal
-     * @description Closes an open proposal without running it; advice is dismissed this way. It needs what approving it would: `goals:Approve` and the change's own permission on the resource. A rejected change for the same resource is not proposed again that week; a stop or a resize is proposed at most once a week for an instance, whatever it does meanwhile, and other changes come back sooner only when the resource itself changed.
+     * @description Closes an open proposal without running it; advice is dismissed this way. It needs what approving it would: `goals:Approve` and the change's own permission on the resource, and for a delete, from an AI app's key, the `delete` scope. A rejected change for the same resource is not proposed again that week; a stop or a resize is proposed at most once a week for an instance, whatever it does meanwhile, and other changes come back sooner only when the resource itself changed.
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
      *
-     *     **Scope:** `write`.
+     *     **Scope:** `write`; a delete also `delete` from an AI app's key.
      */
     post: operations["rejectGoalProposal"];
     delete?: never;
@@ -6425,6 +6425,8 @@ export interface paths {
      *
      *     It makes nothing, so it takes no `Idempotency-Key`. The key's member needs `goals:Create`.
      *
+     *     **Rate limit:** besides the key's and the organization's request budgets, each organization may draft at most 5 goals a minute and 100 a day, across all its keys and members: each draft asks Pantech's planner. Past that the answer is `429 RATE_LIMITED` with `Retry-After`; creating a goal with `POST /goals` is not limited this way.
+     *
      *     **Scope:** `write`.
      */
     post: operations["draftGoal"];
@@ -6456,7 +6458,7 @@ export interface paths {
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns what the first request did. The same key with a different request returns `409 IDEMPOTENCY_CONFLICT`.
      *
-     *     **Scope:** `write`.
+     *     **Scope:** `write`; from an AI app's key also `delete`.
      */
     delete: operations["deleteGoal"];
     options?: never;
@@ -37383,11 +37385,10 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       /**
-       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope; or the change is a delete (`delete_volume`, `delete_snapshot`) and this is an AI app's key without `delete`. Use a key with that scope, or reconnect the AI app with "Manage and delete" access.
        *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
        *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Approve`, or the change's own action on this resource (`detail` names the action). Ask an owner or admin to grant it.
        *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
-       *     `INSUFFICIENT_DELETE_SCOPE`: the change is a delete and this AI app's key lacks the `delete` scope.
        */
       403: {
         headers: {
@@ -37501,7 +37502,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       /**
-       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope; or the change is a delete (`delete_volume`, `delete_snapshot`) and this is an AI app's key without `delete`. Use a key with that scope, or reconnect the AI app with "Manage and delete" access.
        *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
        *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Approve`, or the change's own action on this resource (`detail` names the action). Ask an owner or admin to grant it.
        *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
@@ -37782,9 +37783,22 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      429: components["responses"]["RateLimited"];
+      /** @description `RATE_LIMITED`: this API key, verified user or organization used its request budget for the current window (`RateLimit-Scope` names which), or the organization drafted 5 goals in the last minute or 100 in the last day. Wait `Retry-After` seconds, then retry, or choose a kind and fill in its fields with `POST /goals`. */
+      429: {
+        headers: {
+          "RateLimit-Scope"?: "api_key" | "user" | "organization";
+          "RateLimit-Limit"?: number;
+          "RateLimit-Remaining"?: number;
+          "RateLimit-Reset"?: number;
+          "Retry-After"?: number;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       /**
-       * @description `GOAL_PLANNER_UNAVAILABLE`: drafting from a sentence is not available right now. Everything else about goals works: choose a kind and fill in its fields.
+       * @description `GOAL_PLANNER_UNAVAILABLE`: drafting from a sentence is not available right now (the planner, or the store of its limits, did not answer). Everything else about goals works: choose a kind and fill in its fields.
        *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        */
       503: {
@@ -37909,11 +37923,10 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       /**
-       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope, or it is an AI app's key without `delete`. Use a key with that scope, or reconnect the AI app with "Manage and delete" access.
        *     `FORBIDDEN`: the member who created the key may not do this. Use a key created by an owner or admin, or one a policy allows.
        *     `ACCESS_DENIED`: your organization's access policies do not allow `goals:Delete` on this goal (`detail` names the action). Ask an owner or admin to grant it.
        *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
-       *     `INSUFFICIENT_DELETE_SCOPE`: this AI app's key lacks the `delete` scope.
        */
       403: {
         headers: {

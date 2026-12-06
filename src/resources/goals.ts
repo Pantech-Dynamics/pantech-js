@@ -41,7 +41,10 @@ export class Goals extends APIResource {
    * nothing, so it sends no Idempotency-Key: pass the answer to `create` once
    * it is right. `422 GOAL_DRAFT_INVALID` when the sentence could not be
    * turned into a goal; `503 GOAL_PLANNER_UNAVAILABLE` when drafting is not
-   * available (everything else about goals still works). Needs `goals:Create`.
+   * available (everything else about goals still works). An organization may
+   * draft 5 goals a minute and 100 a day: past that it is `429 RATE_LIMITED`
+   * (a `RateLimitError` with `retryAfterSeconds`). A wait of up to a minute is
+   * retried for you; a longer one is thrown at once. Needs `goals:Create`.
    */
   draft(body: B<"draftGoal">, options?: RequestOptions): Promise<R<"draftGoal">> {
     return this._post("/goals/draft", body, options, { noIdempotencyKey: true });
@@ -98,7 +101,8 @@ export class GoalProposals extends APIResource {
    * the proposal: `running` with its `operation_id`, `failed` with a
    * `failure_code`, or still `approved` when the operation could not be asked
    * for yet. Needs `goals:Approve` and the change's own permission on the
-   * resource. `409 PROPOSAL_STALE`, `PROPOSAL_EXPIRED`,
+   * resource; a delete approved with an AI app's key also needs its `delete`
+   * scope (`403 INSUFFICIENT_SCOPE`). `409 PROPOSAL_STALE`, `PROPOSAL_EXPIRED`,
    * `PROPOSAL_ALREADY_DECIDED` or `PROPOSAL_NOT_APPROVABLE` when it cannot be
    * approved; `409 GOAL_PAUSED_BY_PANTECH` when Pantech paused its goal;
    * `409 CONFLICT` when it changed while its operation was asked for (read it
