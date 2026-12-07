@@ -230,7 +230,7 @@ export class WebhookVerificationError extends PantechError {
 /**
  * The problem `code`s Pantech DNS answers with, besides the platform's usual
  * ones (`VALIDATION_FAILED`, `FORBIDDEN`, `NOT_FOUND`, `IDEMPOTENCY_CONFLICT`,
- * `INSUFFICIENT_DELETE_SCOPE`, `RATE_LIMITED`…).
+ * `INSUFFICIENT_SCOPE`, `RATE_LIMITED`…).
  */
 export const DNS_ERROR_CODES = [
   "DNS_UNAVAILABLE",
@@ -352,6 +352,34 @@ export type MigrateErrorCode = (typeof MIGRATE_ERROR_CODES)[number];
 export const BILLING_ERROR_CODES = ["INVALID_MONTH", "INVALID_FORMAT", "BILLING_UNAVAILABLE"] as const;
 export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];
 
+/**
+ * The problem `code`s of goals and their proposals, besides the platform's
+ * usual ones. A proposal that cannot be approved answers `409` with
+ * `PROPOSAL_STALE` (read the goal's proposals again), `PROPOSAL_EXPIRED`
+ * (past its 24 hours), `PROPOSAL_ALREADY_DECIDED` or `PROPOSAL_NOT_APPROVABLE`
+ * (a `new_instance` proposal is advice), `GOAL_PAUSED_BY_PANTECH` (Pantech
+ * paused its goal: only Pantech support resumes it, though its proposals can
+ * still be rejected) or `CONFLICT` (the proposal changed while its operation
+ * was asked for: read it again). `GOAL_PLANNER_UNAVAILABLE` is only
+ * `goals.draft`: everything else about goals still works.
+ */
+export const GOAL_ERROR_CODES = [
+  "GOALS_UNAVAILABLE",
+  "GOAL_LIMIT_REACHED",
+  "GOAL_MODE_CREATOR_ONLY",
+  "GOAL_DRAFT_INVALID",
+  "GOAL_PLANNER_UNAVAILABLE",
+  "GOAL_PAUSED_BY_PANTECH",
+  "PROPOSAL_STALE",
+  "PROPOSAL_EXPIRED",
+  "PROPOSAL_ALREADY_DECIDED",
+  "PROPOSAL_NOT_APPROVABLE",
+  "CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
+  "VALIDATION_FAILED",
+] as const;
+export type GoalErrorCode = (typeof GOAL_ERROR_CODES)[number];
+
 /** True when `err` is a PantechError, and, if `code` is given, carries that code. */
 export function isPantechError(
   err: unknown,
@@ -363,6 +391,7 @@ export function isPantechError(
     | CertificateErrorCode
     | MigrateErrorCode
     | BillingErrorCode
+    | GoalErrorCode
     | (string & {}),
 ): err is PantechError {
   return err instanceof PantechError && (code === undefined || err.code === code);

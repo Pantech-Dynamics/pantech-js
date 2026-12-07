@@ -27,6 +27,7 @@ const tooBig = {
   },
   source: "measured_in_vm",
   as_of: "2026-12-04T10:00:00Z",
+  partner_recommendation: false,
 };
 
 describe("instances.sizing", () => {
@@ -46,6 +47,20 @@ describe("instances.sizing", () => {
     );
     const s = await client.instances.sizing("vm_1");
     expect([s.verdict, s.suggestion, s.month_to_date]).toEqual(["not_enough_data", null, null]);
+  });
+
+  it("says when a partner's recommendation produced or agreed with the advice", async () => {
+    const { client } = mockClient(() => json(200, { ...tooBig, partner_recommendation: true }));
+    const s = await client.instances.sizing("vm_1");
+    expect(s.partner_recommendation).toBe(true);
+  });
+
+  it("has no suggestion for an idle instance", async () => {
+    const { client } = mockClient(() =>
+      json(200, { ...tooBig, verdict: "idle", reason: "It has done almost nothing for a week.", suggestion: null }),
+    );
+    const s = await client.instances.sizing("vm_1");
+    expect([s.verdict, s.suggestion]).toEqual(["idle", null]);
   });
 
   it("rejects with the API's error", async () => {

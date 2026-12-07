@@ -18,6 +18,7 @@ import { DatabaseOrders, Databases } from "./resources/databases.js";
 import { DNS } from "./resources/dns.js";
 import { Domains } from "./resources/domains.js";
 import { Functions } from "./resources/functions.js";
+import { Goals } from "./resources/goals.js";
 import { IAM } from "./resources/iam.js";
 import { InstanceOrders, Instances } from "./resources/instances.js";
 import { Kubernetes } from "./resources/kubernetes.js";
@@ -29,6 +30,7 @@ import { Buckets, ObjectStorage } from "./resources/object-storage.js";
 import { Operations } from "./resources/operations.js";
 import { PublicIps } from "./resources/public-ips.js";
 import { Registry } from "./resources/registry.js";
+import { ResourceMapResource } from "./resources/resource-map.js";
 import { SecurityGroups } from "./resources/security-groups.js";
 import { Snapshots } from "./resources/snapshots.js";
 import { SshKeys } from "./resources/ssh-keys.js";
@@ -111,6 +113,11 @@ export interface APIRequest {
    * `429` is still retried: it is refused before anything runs.
    */
   noRetry?: boolean;
+  /**
+   * Sends no `Idempotency-Key`, for a POST that changes nothing and takes
+   * none (`goals.draft`). Retries are still made.
+   */
+  noIdempotencyKey?: boolean;
   /** How to read a successful response. Default `json`; `text` for a zone file; `arrayBuffer` for binary downloads. */
   responseType?: "json" | "arrayBuffer" | "text" | "response";
 }
@@ -147,6 +154,10 @@ export class Pantech {
   readonly kubernetesVersions: KubernetesVersions;
   readonly pricing: Pricing;
   readonly usage: Usage;
+  /** Every resource on one map: what each costs this month and how they connect. */
+  readonly resourceMap: ResourceMapResource;
+  /** Goals: say what you want, and approve the changes Pantech proposes. */
+  readonly goals: Goals;
   readonly instances: Instances;
   readonly instanceOrders: InstanceOrders;
   /** VPC networks, with their subnets and firewall rules. */
@@ -211,6 +222,8 @@ export class Pantech {
     this.kubernetesVersions = new KubernetesVersions(this);
     this.pricing = new Pricing(this);
     this.usage = new Usage(this);
+    this.resourceMap = new ResourceMapResource(this);
+    this.goals = new Goals(this);
     this.operations = new Operations(this);
     this.instances = new Instances(this);
     this.instanceOrders = new InstanceOrders(this);
@@ -260,7 +273,7 @@ export class Pantech {
       payload = JSON.stringify(req.body);
       headers["Content-Type"] = "application/json";
     }
-    if (isWrite) headers["Idempotency-Key"] = options.idempotencyKey ?? uuid();
+    if (isWrite && !req.noIdempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey ?? uuid();
 
     const maxRetries = options.maxRetries ?? this.maxRetries;
     const timeout = options.timeout ?? this.timeout;
@@ -305,8 +318,12 @@ export class Pantech {
         attemptSignal.done();
       }
       const retryAfter = parseRetryAfter(res.headers.get("retry-after"));
-      if (canRetry && RETRY_STATUSES.has(res.status) && (!req.noRetry || res.status === 429)) {
-        await sleep(retryAfter !== undefined ? Math.min(retryAfter, MAX_RETRY_AFTER_MS) : backoff(attempt), signal);
+      // A Retry-After longer than MAX_RETRY_AFTER_MS (a daily bound, such as
+      // goal drafts) is not slept through: a sooner retry would only be
+      // refused again, so the error, with its retryAfter, is thrown at once.
+      const tooLong = retryAfter !== undefined && retryAfter > MAX_RETRY_AFTER_MS;
+      if (canRetry && !tooLong && RETRY_STATUSES.has(res.status) && (!req.noRetry || res.status === 429)) {
+        await sleep(retryAfter ?? backoff(attempt), signal);
         continue;
       }
       throw errorFromResponse(

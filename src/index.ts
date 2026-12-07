@@ -25,6 +25,8 @@ export {
   DOMAIN_ERROR_CODES,
   type DomainErrorCode,
   type FieldError,
+  GOAL_ERROR_CODES,
+  type GoalErrorCode,
   IAM_ERROR_CODES,
   type IamErrorCode,
   InternalServerError,

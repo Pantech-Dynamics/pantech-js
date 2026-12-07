@@ -1,7 +1,7 @@
 import type { APIRequest, BinaryBody, HTTPMethod, Pantech, RequestOptions } from "./client.js";
 import { type Page, paginate } from "./pagination.js";
 
-type Extra = Pick<APIRequest, "noRetry" | "responseType">;
+type Extra = Pick<APIRequest, "noRetry" | "noIdempotencyKey" | "responseType">;
 
 /** Options for a change that can be made conditional on the version you read. */
 export interface IfMatchOptions extends RequestOptions {

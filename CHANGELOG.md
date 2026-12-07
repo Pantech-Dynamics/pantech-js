@@ -6,6 +6,38 @@ until then.
 
 ## Unreleased
 
+## 0.14.0 (2026-12-06)
+
+- Goals: `goals.list()`, `create`, `draft` (one sentence into a goal to confirm; it creates nothing and sends no
+  Idempotency-Key), `get`, `update` (pause, resume or change `approval_mode`) and `delete`; `goals.proposals.list(goalId,
+  { cursor, limit })`, `listAll`, `approve(proposalId, { version })` and `reject(proposalId)`. Types `Goal`,
+  `GoalTemplate`, `GoalTemplateInput`, `GoalDraft`, `GoalProposal`, `GoalList`, `GoalProposalList` and the request bodies,
+  with `GoalKind`, `GoalApprovalMode`, `GoalProposalState` and `GoalProposalChange`.
+- `GOAL_ERROR_CODES` (`GoalErrorCode`), accepted by `isPantechError`: `GOAL_LIMIT_REACHED`, `GOAL_MODE_CREATOR_ONLY`,
+  `PROPOSAL_STALE`, `PROPOSAL_EXPIRED`, `PROPOSAL_ALREADY_DECIDED`, `PROPOSAL_NOT_APPROVABLE`, `GOAL_PAUSED_BY_PANTECH`,
+  `CONFLICT`, `IDEMPOTENCY_CONFLICT`, `VALIDATION_FAILED`, `GOAL_DRAFT_INVALID`, `GOAL_PLANNER_UNAVAILABLE` and
+  `GOALS_UNAVAILABLE`. A goal Pantech paused has `paused_reason` `paused_by_pantech`; only Pantech support resumes it.
+  A proposal's `monthly_effect` is null when the key's member may not read billing (`billing:Read`).
+- `resourceMap.get()`: every resource with what it has cost this month, and how they connect (`ResourceMap`,
+  `ResourceMapNode`, `ResourceMapEdge`, `ResourceMapNodeKind`, `ResourceMapEdgeKind`): configured links and measured
+  traffic between your instances, with `partial` naming kinds that could not be read in time.
+- Instance sizing carries `partner_recommendation`, true when a partner's recommendation produced or agreed with the
+  advice, and `verdict` can be `idle`: the instance has done almost nothing for a week, and no plan is suggested.
+- Migration estimates carry `source_list_hidden_reason`: `pantech_not_cheaper` when a list price was found but is not
+  given because Pantech is not cheaper for the same servers, else null; and `source_bill_hidden_reason`:
+  `pantech_not_cheaper` when the source's bill was read but is not given because Pantech is not cheaper in that bill's
+  currency (then `source_monthly_minor` is null), else null.
+- `APIRequest.noIdempotencyKey` sends a POST without an Idempotency-Key.
+- `goals.draft` is bounded per organization (5 a minute, 100 a day): `429 RATE_LIMITED`, a `RateLimitError` with
+  `retryAfterSeconds`. A 429 or 503 whose `Retry-After` is longer than a minute is no longer retried after a capped
+  wait, which would only be refused again: the error is thrown at once.
+- A resource id of `.` or `..` is refused before anything is sent: `encodeURIComponent` leaves dots alone, and the URL
+  parser would resolve such a segment to another route.
+- `examples/goals.ts` drafts a goal, creates it and lists its proposals; `examples/migrate-from-aws.ts` says when the list
+  price or the source's bill is hidden. Access policies take the `goals:Read`, `goals:Create`, `goals:Update`, `goals:Delete` and
+  `goals:Approve` actions.
+- The vendored spec follows the current public API.
+
 ## 0.13.0 (2026-12-04)
 
 - `instances.sizing(instanceId)`: what an instance costs a month and so far this billing period, how much of its plan it uses,

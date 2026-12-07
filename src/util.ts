@@ -61,6 +61,11 @@ export function path(strings: TemplateStringsArray, ...ids: string[]): string {
     if (typeof id !== "string" || id === "") {
       throw new PantechError("A resource id is required, and it must be a non-empty string.");
     }
+    // encodeURIComponent leaves dots alone, and the URL parser resolves a
+    // "." or ".." segment, which would send the call to another route.
+    if (id === "." || id === "..") {
+      throw new PantechError(`"${id}" is not a valid resource id.`);
+    }
     out += encodeURIComponent(id) + (strings[i + 1] ?? "");
   });
   return out;

@@ -32,3 +32,21 @@ export type DynamicIpEvent = components["schemas"]["AddressRotationEvent"];
 
 /** Body of `instances.dynamicIp.set`: turns on or changes an instance's dynamic IP. */
 export type PutDynamicIpRequest = components["schemas"]["PutAddressRotationRequest"];
+
+/** What a goal asks for. */
+export type GoalKind = components["schemas"]["Goal"]["kind"];
+
+/** Whether a goal's changes need a person: `ask_every_change`, `allow_low_risk` or `allow_all`. */
+export type GoalApprovalMode = components["schemas"]["Goal"]["approval_mode"];
+
+/** A goal proposal's state, from `open` to `done`, `failed`, `rejected`, `expired` or `stale`. */
+export type GoalProposalState = components["schemas"]["GoalProposal"]["state"];
+
+/** The change a goal proposal makes; `new_instance` is advice and cannot be approved. */
+export type GoalProposalChange = components["schemas"]["GoalProposal"]["change"];
+
+/** The kind of resource a resource map node is. */
+export type ResourceMapNodeKind = components["schemas"]["ResourceMapNode"]["kind"];
+
+/** How two resource map nodes are linked. */
+export type ResourceMapEdgeKind = components["schemas"]["ResourceMapEdge"]["kind"];
