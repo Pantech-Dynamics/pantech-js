@@ -947,7 +947,7 @@ export interface paths {
      * Register a domain
      * @description Places a paid order to register a domain. The price is fixed now (`order.amount_minor`); it is taken from your organization's credit before the registry is asked, and a failed order returns it (`refunded: true`). Without enough credit the order becomes `awaiting_payment` within seconds and waits an hour: in US dollars your saved card is charged the difference (a `payment_url` appears only if your bank asks you to confirm the payment); in naira, add credit and the order is paid from it. `POST /domain-orders/{order_id}/retry-payment` tries again at once. Unpaid after the hour it fails with `insufficient_credit` and nothing is charged. Follow the order at `GET /domain-orders/{order_id}`: it goes `pending` → `paid` → `submitted` → `succeeded` | `failed`, and the domain becomes `active`, with a Pantech zone it is delegated to.
      *
-     *     Privacy protection and the transfer lock are on by default. The registry emails the registrant to verify their address; an unverified registrant is suspended after 15 days. At most 20 orders a day per organization. Owners and admins only.
+     *     Privacy protection and the transfer lock are on by default. Privacy is priced on its own where the TLD's `privacy_minor` is above 0: it adds `privacy_minor` for each year to the order (`order.privacy_minor`), and `privacy: false` leaves it out. The registry emails the registrant to verify their address; an unverified registrant is suspended after 15 days. At most 20 orders a day per organization. Owners and admins only.
      *
      *     **`.ng` domains:** For `.ng` and its second levels (`com.ng`, `org.ng`, `net.ng`, `name.ng`, `mobi.ng`, `i.ng`): `state` and `postal_code` are required, a `name.ng` registrant must be `type: person`, and privacy is always on (`privacy: false` is `422 VALIDATION_FAILED` on `privacy`, code `PRIVACY_ALWAYS_ON`). A contact that breaks these rules is `422 VALIDATION_FAILED` on `contact.state`, `contact.postal_code` or `contact.type`, before anything is charged.
      *
@@ -1075,7 +1075,7 @@ export interface paths {
     head?: never;
     /**
      * Change a domain's settings
-     * @description Turns auto-renew, the transfer lock and privacy protection on or off; fields you leave out keep their value. With auto-renew on, Pantech renews for one year 30 days before expiry, paid from credit. Lock and privacy changes are applied at the registry within minutes (`settings_pending`). Owners and admins only.
+     * @description Turns auto-renew, the transfer lock and privacy protection on or off; fields you leave out keep their value. Turning privacy off is free (nothing is refunded, and it is not charged at the next renewal). Turning it on here works only where it is free; where the TLD's `privacy_minor` is above 0 it is `409 DOMAIN_PRIVACY_PAYMENT_REQUIRED`: buy it with `POST /domains/{domain_id}/privacy`. With auto-renew on, Pantech renews for one year 30 days before expiry, paid from credit. Lock and privacy changes are applied at the registry within minutes (`settings_pending`). Owners and admins only.
      *
      *     **Idempotency:** the same request applied twice leaves the domain the same.
      *
@@ -1203,13 +1203,37 @@ export interface paths {
     put?: never;
     /**
      * Renew a domain
-     * @description Places a paid order to renew the domain for `years` (default 1): `renew_minor × years`, taken from credit before the registry is asked. A registration may not run more than 10 years ahead. Owners and admins only.
+     * @description Places a paid order to renew the domain for `years` (default 1): `renew_minor × years`, plus `privacy_minor × years` while privacy is on (`order.privacy_minor`), taken from credit before the registry is asked. A registration may not run more than 10 years ahead. Owners and admins only.
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns the original order.
      *
      *     **Scope:** `write`.
      */
     post: operations["renewDomain"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/domains/{domain_id}/privacy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Turn a domain's privacy on
+     * @description Turns privacy (ID protection, which hides the registrant's details from public lookups) on for a domain you hold. Where its TLD's `privacy_minor` is above 0, privacy is bought for one year: this places a `privacy` order for `privacy_minor`, taken from credit (VAT included where applicable) before the registry is asked, and privacy is turned on once it is paid; without enough credit the order waits for payment like any order (see `DomainOrder`). It then renews with the domain, adding `privacy_minor` a year, until you turn it off. Where privacy is free, or still on at the registry because turning it off has not been applied yet, it is turned on at no charge and `order` is null. Either way the answer is `202`. Turning privacy off is `PATCH /domains/{domain_id}` with `privacy: false`: free, nothing is refunded, and it is not charged at the next renewal. Owners and admins only.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` returns the original order.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["enableDomainPrivacy"];
     delete?: never;
     options?: never;
     head?: never;
@@ -13371,6 +13395,11 @@ export interface components {
        * @example 1500
        */
       transfer_minor: number;
+      /**
+       * @description Privacy (ID protection, which hides the registrant's details from public lookups) per year, in minor units, added for each year of a registration, transfer or renewal placed with privacy, and charged for one year when privacy is turned on later. 0 when privacy adds nothing: it is free, always on (`privacy_always_on`), or already included in the prices above.
+       * @example 900000
+       */
+      privacy_minor?: number;
       /** @description Whether search tries this TLD for a bare name. */
       featured: boolean;
       /** @description The TLD's registry hides every registrant's contact details itself, so privacy is always on for its domains and cannot be turned off (asking to turn it off is 422 VALIDATION_FAILED on `privacy`, code PRIVACY_ALWAYS_ON). True for .ng and its second levels. */
@@ -13404,6 +13433,8 @@ export interface components {
         register_minor: number;
         renew_minor: number;
         transfer_minor: number;
+        /** @description Privacy (ID protection) per year, added to an order placed with privacy; 0 when it adds nothing. */
+        privacy_minor?: number;
         featured: boolean;
         privacy_always_on?: boolean;
       } | null;
@@ -13427,6 +13458,8 @@ export interface components {
         register_minor: number;
         renew_minor: number;
         transfer_minor: number;
+        /** @description Privacy (ID protection) per year, added to an order placed with privacy; 0 when it adds nothing. */
+        privacy_minor?: number;
         featured: boolean;
         privacy_always_on?: boolean;
       } | null;
@@ -13496,11 +13529,18 @@ export interface components {
       domain_id: string;
       /** @example example.com */
       domain_name: string;
-      /** @enum {string} */
-      kind: "register" | "renew" | "transfer";
+      /**
+       * @description `privacy` turns privacy on for a domain you hold: one year of the TLD's `privacy_minor`.
+       * @enum {string}
+       */
+      kind: "register" | "renew" | "transfer" | "privacy";
       years: number;
-      /** @description The price before VAT, in minor units. It is taken from credit, VAT included where applicable, before the registry is asked, and is not put on an invoice. */
+      /** @description The price before VAT, in minor units, privacy included (`privacy_minor`). It is taken from credit, VAT included where applicable, before the registry is asked, and is not put on an invoice. */
       amount_minor: number;
+      /** @description Whether the order buys privacy (ID protection) with the domain. Always true for a `privacy` order. */
+      privacy: boolean;
+      /** @description The part of `amount_minor` that pays for privacy: years × the TLD's `privacy_minor`, or 0 when privacy is free, included or not ordered. */
+      privacy_minor: number;
       /** @enum {string} */
       currency: "NGN" | "USD";
       /**
@@ -13547,6 +13587,11 @@ export interface components {
       domain: components["schemas"]["Domain"];
       order: components["schemas"]["DomainOrder"];
     };
+    DomainPrivacyChange: {
+      domain: components["schemas"]["Domain"];
+      /** @description The privacy order placed (follow it at `GET /domain-orders/{order_id}`), or null when privacy was turned on at no charge. */
+      order: components["schemas"]["DomainOrder"] | null;
+    };
     /** @description The registrant, also used as the admin and technical contact. Personal data. When read, every field is sent (an optional one left empty is an empty string). For `.ng` and its second levels (`com.ng`, `org.ng`, `net.ng`, `name.ng`, `mobi.ng`, `i.ng`): `state` and `postal_code` are required, and a `name.ng` registrant must be `type: person` (otherwise `422 VALIDATION_FAILED` on `contact.state`, `contact.postal_code` or `contact.type`). Privacy is always on for these domains. */
     DomainContact: {
       /**
@@ -13591,7 +13636,7 @@ export interface components {
       contact: components["schemas"]["DomainContact"];
       /** @description Defaults to false. */
       auto_renew?: boolean;
-      /** @description Defaults to true. */
+      /** @description Privacy (ID protection). Defaults to true. Where the TLD's `privacy_minor` is above 0, it adds `privacy_minor` for each year to the order; send false to leave it out. Always on, and free, where `privacy_always_on`. */
       privacy?: boolean;
       /** @description Must be true: the registrant accepted the [Domain Registration Agreement](https://pantechdynamics.com/legal/domain-registration). */
       accept_terms: boolean;
@@ -13605,7 +13650,7 @@ export interface components {
       years?: number;
       contact: components["schemas"]["DomainContact"];
       auto_renew?: boolean;
-      /** @description Defaults to true. */
+      /** @description Privacy (ID protection). Defaults to true. Where the TLD's `privacy_minor` is above 0, it adds `privacy_minor` for each year to the order; send false to leave it out. Always on, and free, where `privacy_always_on`. */
       privacy?: boolean;
       /** @description Must be true: the registrant accepted the [Domain Registration Agreement](https://pantechdynamics.com/legal/domain-registration). */
       accept_terms: boolean;
@@ -14095,6 +14140,15 @@ export interface components {
     Unauthenticated: {
       headers: {
         "WWW-Authenticate"?: string;
+        [name: string]: unknown;
+      };
+      content: {
+        "application/problem+json": components["schemas"]["Problem"];
+      };
+    };
+    /** @description `REQUEST_TOO_LARGE`: the request body is larger than this endpoint accepts; the problem's `detail` names the limit. Send a smaller request. */
+    PayloadTooLarge: {
+      headers: {
         [name: string]: unknown;
       };
       content: {
@@ -18427,7 +18481,8 @@ export interface operations {
         };
       };
       /**
-       * @description `DOMAIN_NOT_CONFIGURABLE`: the domain is not active.
+       * @description `DOMAIN_PRIVACY_PAYMENT_REQUIRED`: turning privacy on for this domain is charged. Use `POST /domains/{domain_id}/privacy`.
+       *     `DOMAIN_NOT_CONFIGURABLE`: the domain is not active.
        *     `CONFLICT`: the domain was changed at the same time. Get it again and retry.
        */
       409: {
@@ -19158,6 +19213,118 @@ export interface operations {
       };
     };
   };
+  enableDomainPrivacy: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The domain's id (`dom_…`). */
+        domain_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The domain and the privacy order, which turns privacy on once it is paid; or, where privacy was turned on at no charge, the domain (`settings_pending` while it is applied) and `order` null. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          /** @description The order's URL. */
+          Location?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DomainPrivacyChange"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key is not an owner or admin. Use a key created by one.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `DOMAIN_ORDER_LIMIT_REACHED`: your organization placed 20 domain orders in 24 hours. Try again tomorrow.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `DOMAIN_NOT_FOUND`: no domain with this id in your organization. List your domains to find it.
+       *     `RESOURCE_NOT_FOUND`: the id is not a domain id (`dom_…`). Check the id.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: this `Idempotency-Key` was already used for a different request. Use a new key.
+       *     `DOMAIN_ORDER_IN_FLIGHT`: another order for this domain is still running. Wait for it.
+       *     `DOMAIN_NOT_CONFIGURABLE`: the domain is not active.
+       *     `DOMAIN_PRIVACY_NOT_SOLD`: privacy cannot be added to this domain right now (its price includes privacy only when the domain is registered or renewed). Try again later, or contact support.
+       *     `ACCOUNT_SUSPENDED`: the account is suspended or has an overdue invoice, so nothing new can be added. Pay the invoice under Billing in the console, then try again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TLD_NOT_SOLD`: Pantech no longer sells this TLD. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `DOMAINS_UNAVAILABLE`: domains are not sold on this deployment yet, or not to this organization until its billing is set up. Try again later, or finish billing setup in the console.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   deleteFirewallRule: {
     parameters: {
       query?: never;
@@ -19428,6 +19595,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: `name` must be 3 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit; `quota_bytes` must be 0 or positive; at most 20 `public_prefixes`, each at most 512 characters.
        *     `OBJECT_STORAGE_REGION_UNAVAILABLE`: object storage is not offered in this region.
@@ -19725,6 +19893,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: send `quota_bytes`, `versioning`, `public_prefixes` or several; a bucket with object lock keeps versioning on. */
       422: {
         headers: {
@@ -19888,6 +20057,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: `name` must be 1 to 64 letters, digits, `-`, `_` or `.`; name at most 100 `buckets`, each once.
        *     `OBJECT_STORAGE_REGION_UNAVAILABLE`: object storage is not offered in this region.
@@ -20081,6 +20251,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `block_public_access` is required. */
       422: {
         headers: {
@@ -20310,6 +20481,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20357,6 +20529,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20395,6 +20568,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20488,6 +20662,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: give exactly one of `key` and `key_prefix`; `max_bytes`, `min_bytes`, `expires_in_seconds` or `content_type` is out of range. */
       422: {
         headers: {
@@ -20541,6 +20716,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20592,6 +20768,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20637,6 +20814,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20680,6 +20858,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20722,6 +20901,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20764,6 +20944,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20806,6 +20987,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20881,6 +21063,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20920,6 +21103,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20961,6 +21145,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -20999,6 +21184,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21048,6 +21234,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21080,6 +21267,7 @@ export interface operations {
         content?: never;
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21162,6 +21350,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21247,6 +21436,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21317,6 +21507,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21388,6 +21579,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21478,6 +21670,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21571,6 +21764,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21634,6 +21828,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21699,6 +21894,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21763,6 +21959,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
     };
   };
@@ -21886,6 +22083,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `name` `REQUIRED` or `INVALID`: use 1 to 63 lowercase letters, digits and hyphens, starting with a letter.
@@ -22116,6 +22314,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `auth` must be `public` or `key`, and `max_concurrency` from 1 to the organization's limit; send at least one of them. */
       422: {
         headers: {
@@ -22383,6 +22582,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `name` must be 1 to 63 lowercase letters, digits and hyphens, starting with a letter. */
       422: {
         headers: {
@@ -22846,6 +23046,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `secrets` `REQUIRED`: send at least one secret, each with a value.
@@ -23413,6 +23614,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `expression` `REQUIRED` or `INVALID`: use five cron fields (minute hour day month weekday), a shortcut such as `@daily`, or `rate(N minutes|hours|days)`; at most once a minute.
@@ -23611,6 +23813,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `expression` `REQUIRED` or `INVALID`: use five cron fields (minute hour day month weekday), a shortcut such as `@daily`, or `rate(N minutes|hours|days)`; at most once a minute.
@@ -24696,7 +24899,7 @@ export interface operations {
       };
       /**
        * @description `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
-       *     `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted. Wait for its current operation to finish, then retry.
+       *     `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted, or while another start, stop, restart or rebuild of it is still running. Wait for its current operation to finish, then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
        */
       409: {
@@ -24794,7 +24997,7 @@ export interface operations {
       /**
        * @description `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
        *     `ACCOUNT_NOT_ACTIVE`: the organization's billing account is not active yet. Finish billing setup in the console (verify the organization and add a payment method), then retry.
-       *     `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted. Wait for its current operation to finish, then retry.
+       *     `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted, or while another start, stop, restart or rebuild of it is still running. Wait for its current operation to finish, then retry.
        *     `INSTANCE_HAS_DYNAMIC_IP`: the instance has a dynamic IP on. Turn it off (`DELETE /public/v1/instances/{instance_id}/address-rotation`), then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
        */
@@ -26557,7 +26760,7 @@ export interface operations {
       };
       /**
        * @description `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
-       *     `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted. Wait for its current operation to finish, then retry.
+       *     `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted, or while another start, stop, restart or rebuild of it is still running. Wait for its current operation to finish, then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
        */
       409: {
@@ -26648,7 +26851,7 @@ export interface operations {
         };
       };
       /**
-       * @description `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted. Wait for its current operation to finish, then retry.
+       * @description `INVALID_RESOURCE_STATE`: the instance cannot do this in its current state, for example while it is being created or deleted, or while another start, stop, restart or rebuild of it is still running. Wait for its current operation to finish, then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
        */
       409: {
@@ -28529,6 +28732,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `instance_id` `REQUIRED`, or `INSTANCE_NOT_IN_NETWORK` (the instance must be in the address's private network). With no `errors` entry: the platform refused the request, for example because the instance is deleted. */
       422: {
         headers: {
@@ -30195,6 +30399,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `INVALID_KUBERNETES_MANIFEST` on `manifest`, or `REQUIRED`. */
       422: {
         headers: {
@@ -30343,6 +30548,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`. */
       422: {
         headers: {
@@ -30535,6 +30741,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description Validation error. */
       422: {
         headers: {
@@ -30682,6 +30889,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description Validation error. */
       422: {
         headers: {
@@ -30806,6 +31014,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
       /** @description Service unavailable. */
       503: {
@@ -30875,6 +31084,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description Validation error. */
       422: {
         headers: {
@@ -33472,6 +33682,7 @@ export interface operations {
       };
       /**
        * @description `SNAPSHOT_NAME_TAKEN`: this volume already has a snapshot with that name. Choose a different name.
+       *     `VOLUME_NOT_READY`: this volume has never been attached to an instance, so it holds no data to snapshot yet. Attach it to an instance, then retry.
        *     `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
        *     `INVALID_RESOURCE_STATE`: the volume cannot do this in its current state, for example while it is being created or deleted. Wait for its current operation to finish, then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
@@ -34477,6 +34688,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: a field is invalid; `errors` names it. `provider` must be `aws`. */
       422: {
         headers: {
@@ -34665,6 +34877,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: a field is invalid; `errors` names it. `role_arn` must be the stack's RoleArn output, like `arn:aws:iam::123456789012:role/name`. */
       422: {
         headers: {
@@ -34966,6 +35179,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: a field is invalid; `errors` names it. `region` must be a Pantech region code. */
       422: {
         headers: {
@@ -35154,6 +35368,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: a field is invalid; `errors` names it. */
       422: {
         headers: {
@@ -35233,6 +35448,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `key` names no item (`UNKNOWN_ITEM`), or the change doesn't apply to it (`INVALID_TARGET`). */
       422: {
         headers: {
@@ -35420,6 +35636,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `buckets` must name 1 to 50 buckets, each once; `role_arn` must be a role in the connected account. */
       422: {
         headers: {
@@ -35550,6 +35767,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: name the source bucket, and exactly one of `destination_bucket_name` (a valid bucket name) and `destination_bucket_id`. */
       422: {
         headers: {
@@ -35749,6 +35967,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
       /**
        * @description `MIGRATE_UNAVAILABLE`: Pantech Migrate is not available on this deployment yet. Try again later.
@@ -35970,6 +36189,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `keys` must name 1 to 50 items. */
       422: {
         headers: {
@@ -36307,6 +36527,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `item_key` names no item (`UNKNOWN_ITEM`) or not a database (`NOT_A_DATABASE`); `destination_database_id` names no database (`DATABASE_NOT_FOUND`) or one with another engine (`ENGINE_MISMATCH`); or `source_ref`, `target_database` or `mode` is invalid. */
       422: {
         headers: {
@@ -36756,6 +36977,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `item_key` names no cluster item, or the item is excluded or blocked; a namespace name is invalid. */
       422: {
         headers: {
@@ -36976,6 +37198,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `allow_privileged` names an object the policy did not refuse. */
       422: {
         headers: {
@@ -37188,6 +37411,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `source_writes_stopped` must be true. */
       422: {
         headers: {
@@ -37424,6 +37648,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: `version` is missing; `errors` names it.
        *     `UNKNOWN_FIELD`: the body names a field this request does not take.
@@ -37536,6 +37761,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `UNKNOWN_FIELD`: the body names a field; this request takes none. */
       422: {
         headers: {
@@ -37689,6 +37915,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: a field is invalid, or the template does not fit the kind; `errors` names each field (`template.instances.instance_ids[0]`, `template.schedule.stop_at`, …), including instance ids that are not your organization's (`NOT_FOUND`).
        *     `UNKNOWN_FIELD`: the body names a field this request does not take.
@@ -37770,6 +37997,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: `sentence` is missing, longer than 500 characters or not printable text.
        *     `GOAL_DRAFT_INVALID`: the sentence could not be turned into a goal. Say it another way, or choose a kind and fill in its fields.
@@ -38059,6 +38287,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `VALIDATION_FAILED`: neither `status` nor `approval_mode` is set, or one is not an allowed value; `errors` names it.
        *     `UNKNOWN_FIELD`: the body names a field this request does not take.
@@ -40168,6 +40397,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `INVALID_REGISTRY_NAMESPACE`: `name` is not a valid namespace, or is reserved.
        *     `VALIDATION_FAILED`: a field is missing or invalid; `errors` names it.
@@ -40362,6 +40592,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /**
        * @description `INVALID_REPOSITORY_NAME`: `name` is not a valid repository name.
        *     `VALIDATION_FAILED`: a field is missing or invalid; `errors` names it.
@@ -40631,6 +40862,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: a field is invalid; `errors` names it. */
       422: {
         headers: {
@@ -41059,6 +41291,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: a field is missing or invalid; `errors` names it. */
       422: {
         headers: {
@@ -42282,6 +42515,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       /** @description `VALIDATION_FAILED`: `NOT_COPYABLE` (not a planned server), `INVALID_PLAN`, `INVALID_NAME`, `INVALID_SOURCE` (copy role or snapshots), `WINDOWS_NEEDS_AGENT`, `INVALID_DISKS` or `TARGET_NOT_FOUND` (subnet, security group or SSH key). `SERVER_COPY_LIMIT_REACHED` is a 403: five copies are in progress. */
       422: {
         headers: {
@@ -42503,6 +42737,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
       /** @description `SERVER_COPY_UNAVAILABLE` or `MIGRATE_UNAVAILABLE`: server copies are not available on this deployment yet. `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry. */
       503: {
@@ -42570,6 +42805,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
       /** @description `SERVER_COPY_UNAVAILABLE` or `MIGRATE_UNAVAILABLE`: server copies are not available on this deployment yet. `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry. */
       503: {
@@ -42637,6 +42873,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
       /** @description `SERVER_COPY_UNAVAILABLE` or `MIGRATE_UNAVAILABLE`: server copies are not available on this deployment yet. `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry. */
       503: {

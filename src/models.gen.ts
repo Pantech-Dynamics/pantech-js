@@ -332,6 +332,7 @@ export type DomainList = components["schemas"]["DomainList"];
 export type DomainOrder = components["schemas"]["DomainOrder"];
 export type DomainOrderList = components["schemas"]["DomainOrderList"];
 export type DomainWithOrder = components["schemas"]["DomainWithOrder"];
+export type DomainPrivacyChange = components["schemas"]["DomainPrivacyChange"];
 export type DomainContact = components["schemas"]["DomainContact"];
 export type RegisterDomainRequest = components["schemas"]["RegisterDomainRequest"];
 export type TransferDomainRequest = components["schemas"]["TransferDomainRequest"];

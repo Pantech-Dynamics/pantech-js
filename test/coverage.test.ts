@@ -365,6 +365,7 @@ const table: Record<string, Call> = {
   getDomainContact: (c) => c.domains.getContact(X),
   updateDomainContact: (c) => c.domains.updateContact(X, B),
   renewDomain: (c) => c.domains.renew(X),
+  enableDomainPrivacy: (c) => c.domains.enablePrivacy(X),
   requestDomainAuthCode: (c) => c.domains.requestAuthCode(X),
   getDomainAuthCode: (c) => c.domains.getAuthCode(X),
   listDomainOrders: (c) => c.domains.orders.list(X),

@@ -269,6 +269,8 @@ export const DOMAIN_ERROR_CODES = [
   "DOMAIN_NOT_CONFIGURABLE",
   "DOMAIN_LOCKED",
   "DOMAIN_ZONE_MISMATCH",
+  "DOMAIN_PRIVACY_PAYMENT_REQUIRED",
+  "DOMAIN_PRIVACY_NOT_SOLD",
 ] as const;
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[number];
 
