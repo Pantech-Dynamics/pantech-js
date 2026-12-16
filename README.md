@@ -589,6 +589,14 @@ try {
 }
 ```
 
+Privacy (ID protection) is on by default. Where a TLD's `privacy_minor` is above 0 it is priced on
+its own: it adds `privacy_minor` for each year to a registration, transfer or renewal placed with it
+(the order's `privacy_minor` is that part); send `privacy: false` to leave it out. Turn it off with
+`update(domainId, { privacy: false })` (free; not charged at the next renewal) and back on with
+`enablePrivacy(domainId)`, which places a `privacy` order for one year, paid from your credit before
+privacy is turned on (`order` is null where it is free). `privacy_minor` 0 means privacy adds
+nothing: free, always on, or included in the price.
+
 Prices are before VAT. A TLD whose offer has `privacy_always_on: true` (the `.ng` family) has
 privacy protection that cannot be turned off: asking for `privacy: false` is a `422` naming field
 `privacy` with code `PRIVACY_ALWAYS_ON`. `.ng` contacts need `state` and `postal_code`, and

@@ -120,6 +120,17 @@ export class Domains extends APIResource {
   }
 
   /**
+   * Turns privacy (ID protection) on. Where the TLD's `privacy_minor` is above
+   * 0 it places a `privacy` order for one year, taken from your credit (VAT
+   * included where applicable) before privacy is turned on: follow it with
+   * `orders.wait`. Where privacy is free, `order` is null. Turn it off with
+   * `update({ privacy: false })` (free; not charged at the next renewal).
+   */
+  enablePrivacy(domainId: string, options?: RequestOptions): Promise<R<"enableDomainPrivacy">> {
+    return this._post(path`/domains/${domainId}/privacy`, undefined, options);
+  }
+
+  /**
    * Asks for the code that moves the domain to another registrar. Needs the
    * `delete` scope, and the transfer lock off. Read it with `getAuthCode`.
    */

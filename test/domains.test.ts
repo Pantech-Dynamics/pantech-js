@@ -225,4 +225,25 @@ describe("domain order payment", () => {
       message: "The .ng registry hides it.",
     });
   });
+
+  it("turns privacy on: the privacy order, or none where it is free", async () => {
+    const privacyOrder = order("pending", {
+      kind: "privacy",
+      amount_minor: 900000,
+      currency: "NGN",
+      privacy: true,
+      privacy_minor: 900000,
+    });
+    const domain = { id: "dom_1", name: "example.com", privacy: false };
+    let n = 0;
+    const { client, calls } = mockClient(() => json(202, { domain, order: n++ === 0 ? privacyOrder : null }));
+    const res = await client.domains.enablePrivacy("dom_1");
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.url.pathname).toBe("/public/v1/domains/dom_1/privacy");
+    expect(res.order?.kind).toBe("privacy");
+    expect(res.order?.privacy_minor).toBe(900000);
+    const free = await client.domains.enablePrivacy("dom_1");
+    expect(free.order).toBeNull();
+    expect(DOMAIN_ERROR_CODES).toContain("DOMAIN_PRIVACY_PAYMENT_REQUIRED");
+  });
 });
