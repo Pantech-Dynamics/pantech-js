@@ -4,7 +4,7 @@ A new version heading here (`## X.Y.Z (YYYY-MM-DD)`) pushed to main is
 tagged `vX.Y.Z` and published to npm. Add changes under `## Unreleased`
 until then.
 
-## Unreleased
+## 0.16.0 (2026-12-21)
 
 - Every managed database operation. On `databases`: `update` (deletion protection, tags, maintenance and backup
   windows, point-in-time restore, pooling, parameter group and the other settings), `reboot`, `resize`, `metrics`,
