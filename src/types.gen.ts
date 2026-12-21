@@ -2158,7 +2158,7 @@ export interface paths {
      * Create a bucket
      * @description Creates a bucket. It is usable once `state` is `active`, usually within seconds; follow `operation_id` or get the bucket. Objects are reached with any S3 tool at `endpoint` using path-style addressing (`<endpoint>/<bucket>/<key>`) and an access key.
      *
-     *     Stored data is billed per GiB-month, measured hourly; an empty bucket costs nothing. Data sent out and requests are billed too; data in, deletes and abandoned multipart uploads are free.
+     *     Stored data is billed per GiB-month, measured hourly; an empty bucket costs nothing. Data sent out and requests are billed too; data in, deletes and abandoned multipart uploads are free. From January 2027, a month in which you store any data costs at least ₦1,000 (US$1) for object storage, before VAT ([monthly minimum](/storage/object-storage#monthly-minimum)).
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` returns the first bucket.
      *
@@ -10661,13 +10661,6 @@ export interface components {
       storage_autoscaling_enabled?: boolean;
       /** @description The most storage autoscaling grows to, in GB. Must be larger than the current storage. Left out, it is the most the plan allows. */
       max_storage_gb?: number;
-      /**
-       * @description Storage performance. `gp_ssd`, the default, or `provisioned_iops` for a set number of operations a second (`provisioned_iops`), where the zone offers it: see `storage[].provisioned_iops` in `GET /public/v1/database-engines`. Elsewhere it is refused with `501 DATABASE_FEATURE_NOT_AVAILABLE`. Chosen at create; a read replica has its primary's.
-       * @enum {string}
-       */
-      storage_tier?: "gp_ssd" | "provisioned_iops";
-      /** @description Read and write operations a second the data disk allows, with `storage_tier` `provisioned_iops`: one of the zone's amounts. Those above 3,000 are billed per hour (`database_provisioned_iops_hours`), running or stopped. */
-      provisioned_iops?: number;
       /** @description Port the database listens on, instead of the engine's own (5432 or 3306). From 1024 to 65535, except 4444, 6032, 6033, 6070, 6432, 33060 and 33062, which the server uses. Chosen at create; a read replica has its primary's. */
       custom_port?: number;
       /** @description Make the database reachable from the internet at `public_endpoint`, from the addresses its access rules allow. Databases in a VPC subnet only. Its public address is billed hourly, as any other VPC public IP is, while it is held. */
@@ -10684,8 +10677,6 @@ export interface components {
       audit_logging_enabled?: boolean;
       /** @description Allow 15-minute logins from `POST /databases/{database_id}/iam-token`. Turning it off stops new ones; those already given out end at their own expiry. */
       iam_auth_enabled?: boolean;
-      /** @description Optional secondary region for cross-region backup replication. */
-      backup_replication_region?: string;
       /** @description Stop the database after this many minutes with no connections: 15 to 10080, or 0 (the default) to leave it running. A stopped database is billed for storage only. It does not start by itself when an application connects: start it with `POST /public/v1/databases/{database_id}/start`. Checked about every 10 minutes. Not allowed on a read replica or a database with a standby. */
       auto_pause_minutes?: number;
     };
@@ -10785,10 +10776,6 @@ export interface components {
       storage_autoscaling_enabled: boolean;
       /** @description Upper limit in GB for automatic storage growth, or null. */
       max_storage_gb: number | null;
-      /** @description Storage performance tier (gp_ssd or provisioned_iops). */
-      storage_tier: string;
-      /** @description Provisioned IOPS for provisioned_iops storage tier, or null. */
-      provisioned_iops: number | null;
       /** @description Custom engine TCP port if overridden, or null. */
       custom_port: number | null;
       /** @description Whether the database is to be reachable from the internet. */
@@ -10818,8 +10805,6 @@ export interface components {
       audit_logging_enabled: boolean;
       /** @description Whether 15-minute logins (`POST /databases/{database_id}/iam-token`) are allowed. */
       iam_auth_enabled: boolean;
-      /** @description Secondary region for cross-region backup replication, or null. */
-      backup_replication_region: string | null;
       /** @description Pause the database after this many minutes with no connections; 0 never does. */
       auto_pause_minutes: number;
       /**
@@ -11065,8 +11050,6 @@ export interface components {
          * @example 10
          */
         step_gb: number;
-        /** @description The amounts a new database here may have as `provisioned_iops`, with `storage_tier` `provisioned_iops`; `[]` when the zone does not offer it. */
-        provisioned_iops: number[];
         /**
          * Format: int64
          * @description Price of one GB of data disk for a 730-hour month, in minor units of `currency`; null when it could not be priced.
@@ -16180,7 +16163,6 @@ export interface operations {
        *     `timezone` `INVALID_DATABASE_TIMEZONE`: use `UTC` or a region's time zone, such as `Africa/Lagos`.
        *     `initial_database_name` `INVALID_DATABASE_OBJECT_NAME`: use 1 to 63 lowercase letters, digits or underscores, starting with a letter, and not a reserved name.
        *     `auto_pause_minutes` `INVALID_DATABASE_AUTO_PAUSE`: use 0, or from 15 to 10080.
-       *     `provisioned_iops` `INVALID_DATABASE_IOPS`: send it with `storage_tier` `provisioned_iops`, as one of the zone's amounts from `GET /public/v1/database-engines`.
        *     `DATABASE_SETTINGS_FOLLOW_SOURCE`: a read replica has its primary's port, charset, collation, timezone and audit logging, and a restore has its data's charset, collation and databases. Leave them out.
        *     `storage_gb` `INVALID_DATABASE_STORAGE`: use at least the plan's `disk_gb`, at most 2000, and above the plan's size a multiple of 10. Leave it out for the plan's size.
        *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
@@ -16194,7 +16176,7 @@ export interface operations {
         };
       };
       429: components["responses"]["RateLimited"];
-      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: a setting that is not available yet was set to something other than its default (connection pooling, which is turned on once the database runs, or provisioned IOPS in a zone that does not offer them). Leave it out. */
+      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: a setting that is not available yet was set to something other than its default (connection pooling, which is turned on once the database runs). Leave it out. */
       501: {
         headers: {
           [name: string]: unknown;
@@ -16452,7 +16434,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: the request changes a setting that cannot be changed on a running database or is not available yet (storage tier or IOPS, private endpoint setting, cross-region backup copies). Sending the current value is accepted. A field left out keeps its current value. */
+      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: the request changes a setting that cannot be changed on a running database or is not available yet (private endpoint setting). Sending the current value is accepted. A field left out keeps its current value. */
       501: {
         headers: {
           [name: string]: unknown;
