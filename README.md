@@ -74,7 +74,7 @@ Every method takes per-call options last: `{ signal, timeout, maxRetries, idempo
 | Security groups | `securityGroups.*`, `securityGroups.replaceRules(id, {...})` |
 | Volumes and snapshots | `volumes.*`, `volumes.snapshots.*`, `snapshots.*` |
 | Object storage | `objectStorage.getStatus/getUsage/updateSettings`, `objectStorage.keys.*`, `buckets.*` (`listShared`), `buckets.objects.*` (`createUploadForm`, `restoreVersion`), `buckets.multipart.*` (`list`, `signParts`), `buckets.shares.*`, `buckets.notifications.*`, `buckets.domains.*` |
-| Databases | `databases.*`, `databases.snapshots.*`, `databaseOrders.wait(order)` |
+| Databases | `databases.*` (settings, replicas, blue-green, logs, insights, exports, private endpoints and more), `databases.snapshots.*`, `databaseParameterGroups.*`, `databaseEncryptionKeys.*`, `databaseOrders.wait(order)` |
 | SSH keys, webhooks | `sshKeys.*`, `webhooks.*`, `webhooks.deliveries.*` |
 | Resource map | `resourceMap.get()` |
 | Goals | `goals.list/create/draft/get/update/delete`, `goals.proposals.list/listAll/approve/reject` |

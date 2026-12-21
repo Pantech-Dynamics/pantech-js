@@ -6,6 +6,19 @@ until then.
 
 ## Unreleased
 
+- Every managed database operation. On `databases`: `update` (deletion protection, tags, maintenance and backup
+  windows, point-in-time restore, pooling, parameter group and the other settings), `reboot`, `resize`, `metrics`,
+  `logs`, `insights`, `recommendations`, `listMaintenance` / `applyMaintenance`, alert rules (`listAlerts`,
+  `putAlert`, `deleteAlert`), logins and logical databases (`createUser`, `deleteUser`, `createLogicalDatabase`,
+  `deleteLogicalDatabase`), `setExtensions`, read replicas and standby (`listReplicas`, `createReplica`, `promote`,
+  `failover`), `setPooling`, version upgrades and blue-green deployments (`upgrade`, `listBlueGreen`,
+  `createBlueGreen`, `switchoverBlueGreen`, `cancelBlueGreen`), 15-minute logins (`createTemporaryLogin`, never
+  retried), exports (`export`, `listExports`) and private endpoints (`listPrivateEndpoints`,
+  `createPrivateEndpoint`, `deletePrivateEndpoint`).
+- `databaseParameterGroups` (`list`, `create`, `update`, `delete`) and `databaseEncryptionKeys` (`list`, `create`,
+  `enable`, `disable`, `delete`).
+- The `Database` and `CreateDatabaseRequest` types carry every database setting in the API.
+
 ## 0.15.0 (2026-12-16)
 
 - Domain privacy priced on its own: TLD offers carry `privacy_minor` (privacy per year; 0 when it adds nothing),
