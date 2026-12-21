@@ -14,7 +14,7 @@ import {
   Regions,
 } from "./resources/catalog.js";
 import { Certificates } from "./resources/certificates.js";
-import { DatabaseOrders, Databases } from "./resources/databases.js";
+import { DatabaseEncryptionKeys, DatabaseOrders, DatabaseParameterGroups, Databases } from "./resources/databases.js";
 import { DNS } from "./resources/dns.js";
 import { Domains } from "./resources/domains.js";
 import { Functions } from "./resources/functions.js";
@@ -172,6 +172,10 @@ export class Pantech {
   readonly snapshots: Snapshots;
   readonly databases: Databases;
   readonly databaseOrders: DatabaseOrders;
+  /** Parameter groups: named sets of engine settings for databases. */
+  readonly databaseParameterGroups: DatabaseParameterGroups;
+  /** Your own disk encryption keys for encrypted databases. */
+  readonly databaseEncryptionKeys: DatabaseEncryptionKeys;
   readonly sshKeys: SshKeys;
   readonly webhooks: Webhooks;
   /** Move from another cloud: connections, scans and migration plans. */
@@ -236,6 +240,8 @@ export class Pantech {
     this.snapshots = new Snapshots(this);
     this.databases = new Databases(this);
     this.databaseOrders = new DatabaseOrders(this);
+    this.databaseParameterGroups = new DatabaseParameterGroups(this);
+    this.databaseEncryptionKeys = new DatabaseEncryptionKeys(this);
     this.sshKeys = new SshKeys(this);
     this.webhooks = new Webhooks(this);
     this.migrate = new Migrate(this);

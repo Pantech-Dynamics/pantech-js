@@ -271,6 +271,8 @@ export interface paths {
      *
      *     **Storage.** Leave out `storage_gb` for the plan's `disk_gb`, or ask for more: at most 2000 GB, and above the plan's size a multiple of 10 GB. Read each zone's allowed sizes and price from `storage` in `GET /public/v1/database-engines` rather than hard-coding them. It can be grown later with *Grow a database's storage*, never shrunk.
      *
+     *     **Encryption at rest.** Send `encrypted: true` to encrypt the data disk, and with it every snapshot and backup of it. It costs nothing extra, cannot be turned on or off later, and Pantech manages the key.
+     *
      *     **Idempotency.** Send an `Idempotency-Key`. A retry with the same key returns the original order with `password_returned: false` and a null `password`: a generated password is shown only on the first response.
      *
      *     **Scope:** `write`.
@@ -308,6 +310,8 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
+     *     A database with read replicas cannot be deleted (`DATABASE_HAS_REPLICAS`): promote or delete its replicas first. Deleting a replica leaves its primary running.
+     *
      *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
@@ -315,7 +319,11 @@ export interface paths {
     delete: operations["deleteDatabase"];
     options?: never;
     head?: never;
-    patch?: never;
+    /**
+     * Update a database
+     * @description Updates a managed database's display name, deletion protection, key-value tags and parameter group. Several may change in one request.
+     */
+    patch: operations["updateDatabase"];
     trace?: never;
   };
   "/public/v1/databases/{database_id}/access-rules": {
@@ -450,6 +458,849 @@ export interface paths {
      *     **Scope:** `write`.
      */
     post: operations["startDatabase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/reboot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reboot a database
+     * @description Gracefully reboots a running managed database and waits for the engine to report ready.
+     */
+    post: operations["rebootDatabase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/resize": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Resize a database compute plan
+     * @description Vertically scales a managed database to another active compute plan (up or down).
+     */
+    post: operations["resizeDatabase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/metrics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get database metrics
+     * @description Returns utilization time-series points and latest observed data-volume disk fullness.
+     */
+    get: operations["getDatabaseMetrics"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/maintenance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List database maintenance events
+     * @description Returns pending and historical OS or minor engine maintenance events for the database.
+     */
+    get: operations["listDatabaseMaintenance"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/maintenance/{event_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Apply a pending database maintenance event
+     * @description Triggers immediate application of a pending maintenance event.
+     */
+    post: operations["applyDatabaseMaintenance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/logs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get database engine logs
+     * @description Returns the last lines of the engine's error log, slow query log or audit log, read live from the database server. The database must be running.
+     */
+    get: operations["getDatabaseLogs"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/alerts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List database alert rules
+     * @description The database's alert rules, each with its last check. Every enabled rule of a running database is checked every 5 minutes. After two checks in a row at or over `threshold` the rule fires and the organization's owners and admins are emailed; they are emailed again when it recovers, which is at 5 points or more under the threshold. One rule fires at most once an hour.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listDatabaseAlerts"];
+    put?: never;
+    /**
+     * Create or update a database alert rule
+     * @description A database has one rule per `metric`; sending a metric again changes its rule. Changing `threshold`, or turning the rule off or on, starts it over. The metrics are percentages: `disk_used_percent` of the data disk, `cpu_percent` the average processor use since the last check, and `connections_percent` of the connections the database allows.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["upsertDatabaseAlert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/alerts/{rule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a database alert rule
+     * @description Removes a threshold alerting rule from the database.
+     */
+    delete: operations["deleteDatabaseAlert"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/users": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create a managed database user
+     * @description Creates a customer-managed database user inside the engine.
+     */
+    post: operations["createDatabaseUser"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/users/{username}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a managed database user
+     * @description Removes a customer-managed database user from the engine.
+     */
+    delete: operations["deleteDatabaseUser"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/logical-databases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create a logical database
+     * @description Creates an additional logical database inside the managed database server.
+     */
+    post: operations["createLogicalDatabase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/logical-databases/{db_name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a logical database
+     * @description Drops a customer-created logical database inside the managed database server.
+     */
+    delete: operations["deleteLogicalDatabase"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/replicas": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List read replicas of a database
+     * @description Returns read replicas attached to this primary database.
+     */
+    get: operations["listDatabaseReplicas"];
+    put?: never;
+    /**
+     * Create a read replica
+     * @description Creates a read replica: a database of its own, with its own hostname, that copies this database's data and then follows it, read only. It runs on a different server from the primary. It has the primary's engine, version, zone, network, admin login and password, and starts with the primary's access rules. Its storage is the primary's size. It is billed like any database of its plan.
+     *
+     *     `DATABASE_REPLICA_SOURCE_INVALID`: the primary is not running, is itself a replica, or is being deleted.
+     *
+     *     With `replication_delay_seconds` the replica stays that far behind on purpose: it receives each change at once and applies it only when it is that old. A mistake on the primary, such as a dropped table, can then be left out by promoting the replica before it is applied. `INVALID_REPLICATION_DELAY`: not 0 to 86400.
+     */
+    post: operations["createDatabaseReplica"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/promote": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Promote a read replica to primary
+     * @description Makes a read replica a standalone, writable database. It stops following its primary: writes the primary takes afterwards are not copied to it. The primary keeps running. `DATABASE_NOT_REPLICA`: the database is not a read replica.
+     */
+    post: operations["promoteDatabaseReplica"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/failover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Fail over to the standby
+     * @description Moves the database onto its standby, a copy kept on another server host in the same zone. The database stops taking writes, the standby takes over everything written until then, and the database's hostname, password and access rules move to it. Connections drop once; clients reconnect to the same hostname, which points to the new server within 60 seconds. A new standby is then built in the background.
+     *
+     *     A standby protects against a server host or server failure, not the loss of a whole zone.
+     *
+     *     `DATABASE_NO_STANDBY`: the database was not created with a standby. The operation fails with `DATABASE_STANDBY_NOT_READY` while the standby is still being built or has fallen behind, and with `DATABASE_FAILOVER_TIMED_OUT` when it could not complete: then nothing was changed and the database keeps running where it was. Read replicas follow the new server on their own, without a new copy.
+     */
+    post: operations["failoverDatabase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/pooling": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Configure managed connection pooling
+     * @description Turns the database's connection pooler on or off, or changes its mode or pool size. The pooler (PgBouncer on PostgreSQL, ProxySQL on MySQL and MariaDB) runs on the database's own server and listens on its own port: `6432` on PostgreSQL, `6033` on MySQL and MariaDB. Connect to it at the database's hostname with the same logins as the database. Clients must use TLS, verified with the database's CA certificate, exactly as for the database itself.
+     *
+     *     The server applies the change in the background: follow `operation_id`. Once it succeeds, `pooled_port` on the database is the pooler's port and the access rules that admit the database admit its pooler too. Turning pooling off closes the port before the pooler stops.
+     *
+     *     `transaction` mode (the default) gives a client a server connection for one transaction at a time, so many clients share few connections; keep session state (`SET`, temporary tables, advisory locks) inside a transaction. `session` mode keeps one server connection per client for its whole session. `pool_size` (default 25) is how many server connections the pooler keeps per database and login.
+     *
+     *     On MySQL and MariaDB a login created or changed with SQL reaches the pooler within about 10 seconds; one changed through this API reaches it at once.
+     *
+     *     Billed per hour while the pooler runs and the database is running: the database's vCPUs, at least 2, at USD 0.0165 per vCPU-hour (the NGN price follows the dollar).
+     */
+    put: operations["configureDatabasePooling"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/database-encryption-keys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List your encryption keys
+     * @description Your own disk encryption keys, newest first. Deleted ones are left out.
+     */
+    get: operations["listDatabaseEncryptionKeys"];
+    put?: never;
+    /**
+     * Create an encryption key
+     * @description Makes an encryption key of your own, held on two key servers. Use its id as
+     *     `kms_key_id` when you create an encrypted database, once its `status` is
+     *     `active` (about a minute; poll `GET /public/v1/database-encryption-keys`).
+     *
+     *     The key material never leaves the key servers and nobody can read it,
+     *     download it or bring your own. At most 20 keys (`ENCRYPTION_KEY_LIMIT`).
+     *     Free. Repeating the request with the same Idempotency-Key returns the same key.
+     */
+    post: operations["createDatabaseEncryptionKey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/database-encryption-keys/{encryption_key_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete an encryption key for good
+     * @description Destroys the key on both key servers. This cannot be undone, and nothing
+     *     encrypted with it can be read afterwards, so it is refused while a database
+     *     or a kept snapshot still uses the key (`ENCRYPTION_KEY_IN_USE`), and until
+     *     the key is disabled (`ENCRYPTION_KEY_ENABLED`).
+     */
+    delete: operations["deleteDatabaseEncryptionKey"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/database-encryption-keys/{encryption_key_id}/enable": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Enable an encryption key
+     * @description Lets the databases that use the key start again. Takes effect within about a minute.
+     */
+    post: operations["enableDatabaseEncryptionKey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/database-encryption-keys/{encryption_key_id}/disable": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Disable an encryption key
+     * @description Both key servers stop answering for the key, within about a minute. A
+     *     database that uses it cannot start, restart, be resized or be restored
+     *     until you enable the key again.
+     *
+     *     **It does not stop a database that is running**: the disk is already open.
+     *     Stop the database too if you need its data closed now. Its read replicas
+     *     and standby use the same key.
+     */
+    post: operations["disableDatabaseEncryptionKey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/private-endpoints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a database's private endpoints
+     * @description The database's private endpoints in your other VPCs.
+     */
+    get: operations["listDatabasePrivateEndpoints"];
+    put?: never;
+    /**
+     * Add a private endpoint in another VPC
+     * @description Gives applications in another of your VPCs a private address for the
+     *     database, without a public address and without joining the two networks:
+     *     only the database's own port, and its connection pooler's, can be reached
+     *     through it.
+     *
+     *     `subnet_id` is an active subnet of another VPC in the database's zone; the
+     *     database must be in a VPC itself. Anything in that VPC that can reach the
+     *     subnet can reach the endpoint; the database's logins still apply. Connect to
+     *     its `hostname`, with the database's CA certificate, once `status` is
+     *     `active` (a few minutes).
+     *
+     *     One per subnet: asking again returns the same endpoint. At most 5 per
+     *     database (`DATABASE_PRIVATE_ENDPOINT_LIMIT`).
+     *
+     *     **Billing.** By the hour from when it is active until you delete it, as a
+     *     server with 1 vCPU, 1 GB of memory and a 25 GB disk and no public address,
+     *     also while the database is stopped. The first endpoint renews the database's certificate, without a restart.
+     */
+    post: operations["createDatabasePrivateEndpoint"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/private-endpoints/{endpoint_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a private endpoint
+     * @description Closes it and removes its hostname. Connections through it end. Its billing stops at once.
+     */
+    delete: operations["deleteDatabasePrivateEndpoint"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/database-parameter-groups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List database parameter groups
+     * @description Returns reusable engine parameter profiles for the organization.
+     */
+    get: operations["listDatabaseParameterGroups"];
+    put?: never;
+    /**
+     * Create a database parameter group
+     * @description Creates a reusable parameter profile for a database engine and version.
+     */
+    post: operations["createDatabaseParameterGroup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/database-parameter-groups/{group_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a database parameter group
+     * @description Removes a reusable parameter group that no database uses. It is gone when the call returns; there is no operation to follow.
+     */
+    delete: operations["deleteDatabaseParameterGroup"];
+    options?: never;
+    head?: never;
+    /**
+     * Update a database parameter group
+     * @description Updates parameters or description on an existing parameter group.
+     */
+    patch: operations["updateDatabaseParameterGroup"];
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/extensions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Configure managed database extensions
+     * @description Replaces the allowlisted extensions enabled on the database.
+     */
+    put: operations["updateDatabaseExtensions"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/insights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get query insights
+     * @description Returns the 20 statements that took the most total time since the engine's statistics were last reset (restart or upgrade), read live from the database server. On PostgreSQL this needs the pg_stat_statements extension; on MySQL and MariaDB, performance_schema. When the source is off, enabled is false and the lists are empty.
+     */
+    get: operations["getDatabaseInsights"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/recommendations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get operational recommendations
+     * @description Returns automated advisories derived from live database state.
+     */
+    get: operations["getDatabaseRecommendations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/upgrade": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upgrade major engine version
+     * @description Triggers an in-place major engine version upgrade with a pre-upgrade snapshot.
+     */
+    post: operations["upgradeDatabaseMajorVersion"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/blue-green": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List blue-green deployments
+     * @description The database's blue-green deployments, newest first. A blue-green
+     *     deployment changes a database with one short interruption: a green
+     *     copy is built with the change (another plan, another parameter
+     *     group, a fresh server), follows the database until you switch over,
+     *     and can be tested on its own hostname (`green_hostname`) before that.
+     */
+    get: operations["listDatabaseBlueGreen"];
+    put?: never;
+    /**
+     * Create a blue-green deployment
+     * @description Builds a green copy of the database with the plan and parameter group
+     *     given (each left out keeps the database's own). The green copies the
+     *     data, then follows every write until the switchover; it is billed by
+     *     the hour at its plan's rate, like any database, until it is switched
+     *     in or cancelled. The status is `provisioning` until the green is
+     *     ready, then `available`.
+     *
+     *     A database has one deployment at a time. A database with read
+     *     replicas cannot have one yet.
+     *
+     *     `target_engine_version` upgrades the database to a newer major
+     *     version of its engine: the green runs the new version and follows
+     *     the database through logical replication, so you can test your
+     *     application against it before you switch over. The old version is
+     *     kept stopped for 24 hours after the switchover, but data written
+     *     on the new version does not go back to it. A version upgrade
+     *     restarts a PostgreSQL database once, for a few seconds, if it has
+     *     not been ready for logical replication before. It cannot copy
+     *     PostgreSQL large objects, or MySQL logins that use
+     *     `mysql_native_password`: the green then fails with
+     *     `DATABASE_UPGRADE_LARGE_OBJECTS` or
+     *     `DATABASE_UPGRADE_LOGIN_UNSUPPORTED` in `failure_code`. While it is
+     *     followed, a schema change (DDL) on a PostgreSQL database stops the
+     *     green until the same change is made there; make schema changes
+     *     before you create the deployment, or after the switchover.
+     */
+    post: operations["createDatabaseBlueGreen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/blue-green/{deployment_id}/switchover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Switch over to the green
+     * @description Switches the database onto an `available` deployment's green. Writes
+     *     pause for a short time while the green catches up with the last
+     *     write and takes over; the database keeps its id, hostname and
+     *     password. The old server is kept stopped for 24 hours
+     *     (`retained_until`), then deleted. If the switchover cannot finish
+     *     before the green takes over, nothing changes and the deployment is
+     *     `available` again.
+     */
+    post: operations["switchoverDatabaseBlueGreen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/blue-green/{deployment_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel a blue-green deployment
+     * @description Before the switchover, deletes the green; the database is unchanged.
+     *     After it, deletes the old server now instead of when its 24 hours
+     *     are over. Cancelling a finished deployment returns it unchanged.
+     */
+    post: operations["cancelDatabaseBlueGreen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/iam-token": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Get a 15-minute database login
+     * @description Makes a new login on the
+     *     database that acts as one of its users, and returns its name and
+     *     password (`token`). Connect with `login` as the user name and `token`
+     *     as the password, over TLS, within 15 minutes. Sessions already open
+     *     when it expires keep running; it cannot open new ones.
+     *
+     *     The token is shown once and kept by nobody but the database. Each call
+     *     makes a new login; each is recorded (who, which key, which database
+     *     user), never the token. Free.
+     *
+     *     - `database_user` is the database's admin login or one of its users.
+     *     - The database must be running and have `iam_auth_enabled` on.
+     *     - At most 50 unexpired logins per database.
+     *     - A login acts with the user's privileges: on PostgreSQL every session
+     *       runs as that user (what it creates belongs to the user); on MySQL and
+     *       MariaDB it has a copy of the user's privileges as they were when the
+     *       token was made, and ends within a minute of `expires_at`.
+     *     - Temporary logins connect to the database's own port, not the
+     *       connection pooler.
+     *
+     *     It is a `POST` that needs a `write` key and permission
+     *     `databases:Connect`, and the response is `Cache-Control: no-store`. It
+     *     takes no `Idempotency-Key`: the token is not kept to replay, so a retry
+     *     makes a second login.
+     */
+    post: operations["mintDatabaseIAMToken"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Export a database to a download link
+     * @description Exports the database's data as one gzip-compressed SQL file:
+     *     every customer database with its tables, views, routines and triggers, and
+     *     the logins (without passwords; on MySQL created locked, on MariaDB written
+     *     as comments). The platform's own logins and objects are left out. Restore it
+     *     with `psql` or `mysql` as the database's admin.
+     *
+     *     **Asynchronous.** Returns `202` with an operation (`export_database`);
+     *     follow it, then list the exports for the download link. The database keeps
+     *     serving while the export runs. The link works for 24 hours, after which the
+     *     file is deleted. One export of a database runs at a time;
+     *     another one requested meanwhile waits for it.
+     *
+     *     **Billing.** Once, when the export succeeds: the database's data size when
+     *     the export began, per GB (`database_export_mib`, USD 0.011 per GB),
+     *     not the smaller compressed file.
+     *     Downloading through `internet_download_url` is charged for the data
+     *     actually sent, per export and hour, per GB (`database_export_download_mib`,
+     *     NGN 100 or about USD 0.083 per GB); a refused or expired link sends
+     *     nothing and is free. Downloading through `download_url` on the private
+     *     network is free.
+     *
+     *     No request body. Needs a key with write access.
+     */
+    post: operations["exportDatabase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/databases/{database_id}/exports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a database's exports
+     * @description The database's exports, newest first (at most 50), each with a signed
+     *     `download_url` while its file can be downloaded (24 hours after it
+     *     succeeds). `download_url` works from your servers on the private
+     *     network; `internet_download_url` works from anywhere. Anyone holding a link can download the data, so this
+     *     needs a key with write access. Not cached (`Cache-Control: no-store`).
+     */
+    get: operations["listDatabaseExports"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -7967,6 +8818,66 @@ export interface components {
        */
       expires_at?: string;
     };
+    DatabaseEncryptionKey: {
+      /** @description ek_… */
+      id: string;
+      name: string;
+      /**
+       * @description Databases can start with the key only while it is `active`.
+       *     `disabled` once both key servers have stopped answering for it.
+       * @enum {string}
+       */
+      status: "creating" | "active" | "disabling" | "disabled" | "enabling" | "deleting" | "deleted";
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DatabasePrivateEndpoint: {
+      /** @description dbpe_… */
+      id: string;
+      database_id: string;
+      subnet_id: string;
+      /** @enum {string} */
+      status: "creating" | "active" | "failed" | "deleting" | "deleted";
+      /** @description The name applications in that VPC connect to. Set while it is active. */
+      hostname: string | null;
+      /** @description Its address in the subnet. Set while it is active. */
+      private_ip: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DatabaseBlueGreenDeployment: {
+      id: string;
+      source_database_id: string;
+      target_database_id?: string | null;
+      target_engine_version: string;
+      target_plan_id?: string | null;
+      target_parameter_group_id?: string | null;
+      /**
+       * @description `provisioning` while the green is built; `available` once it can
+       *     be switched in; `switched_over` once the database runs on it,
+       *     with the old server kept until `retained_until`; `completed`
+       *     once the old server is deleted; `cancelled`; or `failed` if the
+       *     green could not be built.
+       * @enum {string}
+       */
+      status: "provisioning" | "available" | "switching_over" | "switched_over" | "completed" | "cancelled" | "failed";
+      /** @description The green's own hostname, to test it on before the switchover. */
+      green_hostname?: string | null;
+      /** Format: date-time */
+      switchover_at?: string | null;
+      /**
+       * Format: date-time
+       * @description When the old server is deleted, after a switchover.
+       */
+      retained_until?: string | null;
+      failure_code?: string | null;
+      /** Format: date-time */
+      created_at: string;
+    };
     /** @description Returned with `202 Accepted` by every asynchronous write. */
     Accepted: {
       /** @description The operation carrying out the change. Poll `GET /public/v1/operations/{operation_id}` (also the `Location` header) until `status` is `succeeded` or `failed`. */
@@ -9700,10 +10611,222 @@ export interface components {
        * @example snap_06gk3x9tq7m2v8r4y1c5d0zp8w
        */
       source_snapshot_id?: string;
+      /** @description Preferred weekly maintenance day (0=Sunday .. 6=Saturday). */
+      maintenance_window_day?: number;
+      /** @description Preferred weekly maintenance hour in UTC (0-23). */
+      maintenance_window_hour_utc?: number;
+      /** @description Apply engine updates (same major version) on their own during the weekly maintenance window, which restarts the engine for a moment. Default true. When false, updates wait until you apply them. */
+      auto_minor_version_upgrade?: boolean;
+      /** @description Hour (UTC, 0-23) at which the daily automated backup starts. Default 0. */
+      backup_window_hour_utc?: number;
+      /** @description Days of daily automated backups to keep (1-35); 0 turns automated backups off. Default 0 (off). Backups are billed only beyond the database's own storage size, at the backup storage rate. */
+      backup_retention_days?: number;
+      /** @description Archive the transaction log continuously so the database can be copied as it was at any second in its restore window. Needs backup_retention_days of 1 or more. Default false. The archive is billed with the backups, at the backup storage rate, beyond the database's own storage size. */
+      pitr_enabled?: boolean;
+      /** @description Build this database as a copy of one of your databases (db_...) as it was at restore_target_time. Send with restore_target_time, and the source's engine, version and zone; the copy takes the source's admin username and storage size, and gets its own new password. */
+      restore_from_database_id?: string;
+      /**
+       * Format: date-time
+       * @description The second (RFC 3339) to copy restore_from_database_id at: between its earliest_restorable_time and latest_restorable_time.
+       */
+      restore_target_time?: string;
+      /** @description Encrypt the data disk at rest. Chosen at create and never changed afterwards. Offered where `encryption_available` is true in `GET /public/v1/database-engines`. Default false. Read replicas and standbys always follow their primary, and a database restored from a snapshot follows the snapshot's. A point-in-time copy of an encrypted database is always encrypted, and a copy of an unencrypted one may be: that is how to move an existing database to encryption. */
+      encrypted?: boolean;
+      /** @description Encrypt with your own key (`ek_…`, from `GET /public/v1/database-encryption-keys`) instead of one Pantech manages. Needs `encrypted: true` and an `active` key. Fixed at create. Read replicas and databases restored from a snapshot always use their source's key; a point-in-time copy uses it unless you name another. */
+      kms_key_id?: string;
+      /** @description A database to create on the server: 1 to 63 lowercase letters, digits or underscores, starting with a letter. PostgreSQL always has `defaultdb` too. Not accepted for a restore or a read replica, which have their data's databases. */
+      initial_database_name?: string;
+      /** @description Character set of new databases. MySQL and MariaDB: one of the engine's own, such as `utf8mb4` (the default) or `latin1`; not `ucs2`, `utf16`, `utf16le` or `utf32`, which clients cannot connect with. PostgreSQL: always `UTF8`. Chosen at create; not accepted for a restore or a read replica. */
+      charset?: string;
+      /** @description Sort order of new databases. MySQL and MariaDB: one of the engine's own, such as `utf8mb4_unicode_ci`, belonging to `charset` when both are sent. PostgreSQL: `C.UTF-8` (the default), `C`, or a language such as `en-US`, `fr` or `und`. Chosen at create; not accepted for a restore or a read replica. */
+      collation?: string;
+      /** @description Time zone sessions start in: `UTC` (the default) or a region's, such as `Africa/Lagos`. A session can still set its own. Chosen at create; a read replica has its primary's. */
+      timezone?: string;
+      /** @description Primary database id when creating a read replica. */
+      primary_database_id?: string;
+      /** @description For a read replica: how long after its primary it applies each change, in seconds, up to 24 hours. Cannot be changed later. */
+      replication_delay_seconds?: number;
+      /** @description Keep a standby copy on another server host in the same zone to fail over to (`POST /public/v1/databases/{database_id}/failover`). The standby is a second server billed at the same rate as the database, and its share of the upfront payment is paid with it. Not offered in zones with private networks (`DATABASE_STANDBY_NOT_OFFERED`), nor on a read replica. */
+      ha_enabled?: boolean;
+      /** @description Create the database with connection pooling on, as `PUT /public/v1/databases/{database_id}/pooling` turns it on later. Billed while it runs. Not on a read replica (`DATABASE_POOLING_NOT_ON_REPLICA`). */
+      pooling_enabled?: boolean;
+      /**
+       * @description Connection pooling mode.
+       * @enum {string}
+       */
+      pool_mode?: "transaction" | "session";
+      /** @description Default server connection pool size. */
+      pool_size?: number;
+      /** @description Grow storage on its own when less than 10% of it is free: by 10 GB or 10%, whichever is more, up to `max_storage_gb`. Billed at the storage rate at the new size. */
+      storage_autoscaling_enabled?: boolean;
+      /** @description The most storage autoscaling grows to, in GB. Must be larger than the current storage. Left out, it is the most the plan allows. */
+      max_storage_gb?: number;
+      /**
+       * @description Storage performance. `gp_ssd`, the default, or `provisioned_iops` for a set number of operations a second (`provisioned_iops`), where the zone offers it: see `storage[].provisioned_iops` in `GET /public/v1/database-engines`. Elsewhere it is refused with `501 DATABASE_FEATURE_NOT_AVAILABLE`. Chosen at create; a read replica has its primary's.
+       * @enum {string}
+       */
+      storage_tier?: "gp_ssd" | "provisioned_iops";
+      /** @description Read and write operations a second the data disk allows, with `storage_tier` `provisioned_iops`: one of the zone's amounts. Those above 3,000 are billed per hour (`database_provisioned_iops_hours`), running or stopped. */
+      provisioned_iops?: number;
+      /** @description Port the database listens on, instead of the engine's own (5432 or 3306). From 1024 to 65535, except 4444, 6032, 6033, 6070, 6432, 33060 and 33062, which the server uses. Chosen at create; a read replica has its primary's. */
+      custom_port?: number;
+      /** @description Make the database reachable from the internet at `public_endpoint`, from the addresses its access rules allow. Databases in a VPC subnet only. Its public address is billed hourly, as any other VPC public IP is, while it is held. */
+      publicly_accessible?: boolean;
+      /** @description Read-only: leave it out. Add a private endpoint once the database is running, with `POST /public/v1/databases/{database_id}/private-endpoints`. */
+      private_link_enabled?: boolean;
+      /** @description Optional parameter group id (dbpg_...) to attach. It must be for the database's engine and version, or the answer is `DATABASE_PARAMETER_GROUP_INVALID` and no order is made. */
+      parameter_group_id?: string;
+      /** @description Record query insights. */
+      performance_insights_enabled?: boolean;
+      /** @description How many days query insights are kept. */
+      performance_insights_retention_days?: number;
+      /** @description Record activity in an audit log, read with `GET /public/v1/databases/{database_id}/logs?type=audit`. PostgreSQL records connections, schema changes and role changes; MariaDB connections, schema, user and permission changes; MySQL every statement, which slows a busy database. On PostgreSQL, turning it on or off later takes effect at the next restart (`pending_reboot`). The last 1 GB or so is kept. */
+      audit_logging_enabled?: boolean;
+      /** @description Allow 15-minute logins from `POST /databases/{database_id}/iam-token`. Turning it off stops new ones; those already given out end at their own expiry. */
+      iam_auth_enabled?: boolean;
+      /** @description Optional secondary region for cross-region backup replication. */
+      backup_replication_region?: string;
+      /** @description Stop the database after this many minutes with no connections: 15 to 10080, or 0 (the default) to leave it running. A stopped database is billed for storage only. It does not start by itself when an application connects: start it with `POST /public/v1/databases/{database_id}/start`. Checked about every 10 minutes. Not allowed on a read replica or a database with a standby. */
+      auto_pause_minutes?: number;
     };
     Database: {
       /** @description True when the database refuses plaintext connections and presents a certificate for its hostname that chains to *Get the database CA certificate*. */
       tls_required?: boolean;
+      /** @description When true, deletion requests are refused until deletion protection is disabled. */
+      deletion_protection: boolean;
+      /** @description Customer-defined key-value tags (at most 20 pairs). */
+      tags: {
+        [key: string]: string;
+      };
+      /** @description Total data-volume filesystem capacity in bytes, or null until first observed. */
+      disk_total_bytes: number | null;
+      /** @description Used data-volume filesystem space in bytes, or null until first observed. */
+      disk_used_bytes: number | null;
+      /** @description Available data-volume filesystem space in bytes, or null until first observed. */
+      disk_avail_bytes: number | null;
+      /** @description Data-volume filesystem usage percentage (0-100), or null until first observed. */
+      disk_used_percent: number | null;
+      /**
+       * Format: date-time
+       * @description Timestamp of the latest disk fullness observation, or null until first observed.
+       */
+      disk_metrics_updated_at: string | null;
+      /** @description Target plan id while a vertical compute resize is in flight, or null when idle. */
+      pending_plan_id: string | null;
+      /**
+       * Format: date-time
+       * @description Expiry timestamp of the active TLS server certificate, or null when TLS is not enforced.
+       */
+      tls_certificate_not_after: string | null;
+      /** @description Weekly maintenance day (0=Sunday .. 6=Saturday). */
+      maintenance_window_day: number;
+      /** @description Weekly maintenance hour in UTC (0-23). */
+      maintenance_window_hour_utc: number;
+      /** @description Whether engine updates (same major version) apply on their own during the weekly maintenance window. */
+      auto_minor_version_upgrade: boolean;
+      /** @description Hour (UTC, 0-23) at which the daily automated backup starts. */
+      backup_window_hour_utc: number;
+      /** @description Days of daily automated backups kept (0-35). 0 means automated backups are off. */
+      backup_retention_days: number;
+      /** @description Whether the transaction log is archived for point-in-time copies. */
+      pitr_enabled: boolean;
+      /**
+       * Format: date-time
+       * @description The earliest time a point-in-time copy can be made at: when the oldest backup since the archive began finished. A backup is taken for this as soon as the log starts arriving, so it is usually set within 20 minutes of turning point-in-time recovery on. Null until then.
+       */
+      earliest_restorable_time: string | null;
+      /**
+       * Format: date-time
+       * @description The latest time a point-in-time copy can be made at, usually within 5 to 10 minutes of now. Null until the first upload.
+       */
+      latest_restorable_time: string | null;
+      /** @description Whether the data disk is encrypted at rest. Fixed when the database is created. */
+      encrypted: boolean;
+      /** @description Your own encryption key (`ek_…`) the disk is encrypted with, or null when Pantech manages the key. */
+      kms_key_id: string | null;
+      /** @description Initial logical database name. */
+      initial_database_name: string | null;
+      /** @description Configured initial character set, or null. */
+      charset: string | null;
+      /** @description Configured initial collation, or null. */
+      collation: string | null;
+      /** @description Configured default timezone, or null. */
+      timezone: string | null;
+      /** @description Latest observed engine-level metrics JSON payload, or null. */
+      engine_metrics_json: string | null;
+      /** @description Primary database id when this database is a read replica, or null. */
+      primary_database_id: string | null;
+      /** @description `replica` for a read replica, else `standalone`. */
+      replica_role: string;
+      /** @description Observed replication lag in milliseconds for replicas, or null. */
+      replication_lag_ms: number | null;
+      /** @description For a delayed read replica, how many seconds after its primary it applies each change; else 0. Its `replication_lag_ms` includes the delay. 0 again once it is promoted. */
+      replication_delay_seconds: number;
+      /** @description Whether the database keeps a standby copy on another server in the same zone. */
+      ha_enabled: boolean;
+      /** @description Zone of the standby (the database's own zone, on another server host), or null when the database has none. */
+      standby_zone_id: string | null;
+      /**
+       * Format: date-time
+       * @description Timestamp of the most recent failover, or null.
+       */
+      last_failover_at: string | null;
+      /** @description Whether connection pooling was asked for. `pooled_port` says whether the pooler runs. */
+      pooling_enabled: boolean;
+      /** @description Connection pooling mode: `transaction` or `session`. */
+      pool_mode: string;
+      /** @description Server connections the pooler keeps per database and login. */
+      pool_size: number;
+      /** @description The pooler's port (`6432` PostgreSQL, `6033` MySQL and MariaDB) while it runs, at the database's own hostname; null while it does not. */
+      pooled_port: number | null;
+      /** @description Always null: the pooler runs at the database's own hostname, on `pooled_port`. */
+      pooled_hostname: string | null;
+      /** @description Whether storage grows on its own when less than 10% of it is free. */
+      storage_autoscaling_enabled: boolean;
+      /** @description Upper limit in GB for automatic storage growth, or null. */
+      max_storage_gb: number | null;
+      /** @description Storage performance tier (gp_ssd or provisioned_iops). */
+      storage_tier: string;
+      /** @description Provisioned IOPS for provisioned_iops storage tier, or null. */
+      provisioned_iops: number | null;
+      /** @description Custom engine TCP port if overridden, or null. */
+      custom_port: number | null;
+      /** @description Whether the database is to be reachable from the internet. */
+      publicly_accessible: boolean;
+      /** @description The hostname to connect to from the internet, on the same port, or null while public access is off or being set up (about a minute). From inside the VPC use `hostname`. */
+      public_endpoint: string | null;
+      /** @description Whether the database has a private endpoint in another VPC, or had one. */
+      private_link_enabled: boolean;
+      /** @description Attached parameter group id, or null. */
+      parameter_group_id: string | null;
+      /**
+       * @description Whether the database runs the attached group's current parameters: pending (applied within minutes of attaching or editing the group), applied, or failed (the database refused them and kept its previous parameters). Null without a group.
+       * @enum {string|null}
+       */
+      parameter_group_status: "pending" | "applied" | "failed" | null;
+      /** @description Why the parameters were not applied when parameter_group_status is failed, for example INVALID_PARAMETER or PARAMETER_GROUP_ENGINE_MISMATCH; otherwise null. */
+      parameter_group_error: string | null;
+      /** @description True when static parameter changes require a reboot to take effect. */
+      pending_reboot: boolean;
+      /** @description Managed extensions enabled on this database. */
+      enabled_extensions: string[];
+      /** @description Whether query insights are recorded. */
+      performance_insights_enabled: boolean;
+      /** @description How many days query insights are kept. */
+      performance_insights_retention_days: number;
+      /** @description Whether engine audit logging is enabled. */
+      audit_logging_enabled: boolean;
+      /** @description Whether 15-minute logins (`POST /databases/{database_id}/iam-token`) are allowed. */
+      iam_auth_enabled: boolean;
+      /** @description Secondary region for cross-region backup replication, or null. */
+      backup_replication_region: string | null;
+      /** @description Pause the database after this many minutes with no connections; 0 never does. */
+      auto_pause_minutes: number;
+      /**
+       * Format: date-time
+       * @description When the database was paused because nobody was connected (`auto_pause_minutes`), or null. A paused database is billed for storage only and starts again by itself when someone connects: that first connection waits a few seconds. `observed_state` stays `running`. Null again within about a minute of starting.
+       */
+      paused_at: string | null;
       /**
        * @description The admin login to connect as: the one chosen at create, or `dbadmin`. `pantech_admin` for a database created before the login could be chosen.
        * @example dbadmin
@@ -9904,6 +11027,13 @@ export interface components {
        * @example 5432
        */
       port: number;
+      /** @description Whether a new database of this engine can be created with `encrypted: true`. When false, `encrypted: true` is refused with `DATABASE_FEATURE_NOT_AVAILABLE`. */
+      encryption_available: boolean;
+      /**
+       * @description Whether a database of this engine can be restored from a snapshot or copied at a point in time (`source_snapshot_id` or `restore_from_database_id` in *Create a database*). When false, those return 503 `DATABASE_RESTORE_UNAVAILABLE`.
+       * @example true
+       */
+      restore_available: boolean;
       /** @description Version lines offered for new databases, long-term-support lines only. Empty when none is offered right now. */
       versions: {
         version: string;
@@ -9935,6 +11065,8 @@ export interface components {
          * @example 10
          */
         step_gb: number;
+        /** @description The amounts a new database here may have as `provisioned_iops`, with `storage_tier` `provisioned_iops`; `[]` when the zone does not offer it. */
+        provisioned_iops: number[];
         /**
          * Format: int64
          * @description Price of one GB of data disk for a 730-hour month, in minor units of `currency`; null when it could not be priced.
@@ -9943,6 +11075,88 @@ export interface components {
         /** @description `NGN` or `USD`; null when not priced. */
         currency: string | null;
       }[];
+    };
+    /** @description Returned with `202 Accepted` by `POST /public/v1/databases/{database_id}/replicas`. A replica billed on its own comes with an order (`order_id`, `amount_minor`, `currency`), like a new database; otherwise only `operation_id` is set. */
+    DatabaseReplicaAccepted: {
+      /** @description The order that pays for the replica, when it has one. Follow it at `GET /public/v1/database-orders/{order_id}`. */
+      order_id?: string;
+      /** @description The replica's id. */
+      database_id?: string;
+      /** @description The replica's id. */
+      resource_id: string;
+      /** @description The order's status (see `DatabaseOrder.status`), or the operation's when there is no order. */
+      status: string;
+      /** @description The operation building the replica; null until an order is paid. */
+      operation_id: string | null;
+      failure_code?: string | null;
+      /**
+       * Format: int64
+       * @description The order's initial payment, in minor units (kobo or cents).
+       */
+      amount_minor?: number;
+      /** @enum {string} */
+      currency?: "NGN" | "USD";
+      admin_username?: string;
+      /** @description As for a new database: true only when a password was generated and is in `password`. */
+      password_returned: boolean;
+      password?: string | null;
+    };
+    /** @description The rule as saved. Read the alerts list for its state (`firing`, `last_value`). */
+    DatabaseAlertRuleSaved: {
+      /** @description The rule's id, `dba_…`. */
+      id: string;
+      database_id: string;
+      /** @enum {string} */
+      metric: "disk_used_percent" | "cpu_percent" | "connections_percent";
+      /** @description The percentage the rule fires at. */
+      threshold: number;
+      enabled: boolean;
+    };
+    DatabaseParameterGroup: {
+      /** @description The group's id. */
+      id: string;
+      name: string;
+      /** @enum {string} */
+      engine: "postgresql" | "mysql" | "mariadb";
+      /** @description The engine version line it is for, e.g. `18` or `8.4`. */
+      version: string;
+      description: string;
+      /** @description Engine settings by name. */
+      parameters: {
+        [key: string]: string;
+      };
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DatabaseAlertRule: {
+      /** @description The rule's id, `dba_…`. */
+      id: string;
+      database_id: string;
+      /** @enum {string} */
+      metric: "disk_used_percent" | "cpu_percent" | "connections_percent";
+      /** @description The percentage the rule fires at. */
+      threshold: number;
+      enabled: boolean;
+      /** @description Whether the alert is on now. */
+      firing: boolean;
+      /** @description What the last check read, as a percentage. Null before the first check. */
+      last_value: number | null;
+      /**
+       * Format: date-time
+       * @description When the rule was last checked. It does not move while the database is stopped or cannot be reached.
+       */
+      last_evaluated_at: string | null;
+      /**
+       * Format: date-time
+       * @description When the rule last fired.
+       */
+      last_triggered_at: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
     };
     DatabaseEngineList: {
       data: components["schemas"]["DatabaseEngine"][];
@@ -14914,6 +16128,7 @@ export interface operations {
       /**
        * @description `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
        *     `ACCOUNT_NOT_ACTIVE`: the organization's billing account is not active yet. Finish billing setup in the console (verify the organization and add a payment method), then retry.
+       *     `DATABASE_AUTO_PAUSE_NOT_ALLOWED`: a read replica, or a database with a standby, cannot pause on its own. Leave out `auto_pause_minutes`.
        *     `DATABASE_NAME_TAKEN`: you already have a database with this name. Choose a different name.
        *     `IDEMPOTENCY_CONFLICT`: this `Idempotency-Key` was already used to order a different database. Use a new key for a different request; resend the same body to get the original order back.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
@@ -14944,6 +16159,11 @@ export interface operations {
        *     `zone_id` `DATABASE_VERSION_NOT_AVAILABLE_IN_ZONE`: this version is not offered in this zone yet. Pick a zone from the version's `zones`.
        *     `source_snapshot_id` `DATABASE_RESTORE_SNAPSHOT_NOT_USABLE`: no finished snapshot of one of your databases has this id. Pick one from the database's snapshots.
        *     `source_snapshot_id` `DATABASE_RESTORE_MISMATCH`: `engine`, `version`, `zone_id`, `admin_username` or `storage_gb` differs from the database the snapshot was taken from. Send the source's values, or omit `admin_username` and `storage_gb`.
+       *     `encrypted` `DATABASE_RESTORE_NOT_ENCRYPTED`: the snapshot is of an unencrypted database, so a restore of it cannot be encrypted. Make a point-in-time copy with `encrypted: true`, or create an encrypted database and import your data.
+       *     `restore_from_database_id` `DATABASE_PITR_SOURCE_NOT_USABLE`: no database of yours with this id has point-in-time recovery on, or it is a read replica; or only one of `restore_from_database_id` and `restore_target_time` was sent, or with `source_snapshot_id` or `primary_database_id`.
+       *     `restore_from_database_id` `DATABASE_PITR_MISMATCH`: `engine`, `version`, `zone_id`, `admin_username` or `storage_gb` differs from the source database. Send the source's values, or omit `admin_username` and `storage_gb`.
+       *     `restore_target_time` `DATABASE_PITR_TARGET_OUT_OF_WINDOW`: the time is not RFC 3339, or is outside the source's `earliest_restorable_time` .. `latest_restorable_time`.
+       *     `pitr_enabled` `DATABASE_PITR_NEEDS_BACKUPS`: point-in-time recovery needs `backup_retention_days` of 1 or more.
        *     `plan_slug` `PLAN_NOT_FOUND`: no active plan has this slug. Pick one from `GET /public/v1/plans`.
        *     `subnet_id` `DATABASE_SUBNET_REQUIRED`: a VPC zone needs a subnet. Send the `subnet_id` of one of your subnets in that zone.
        *     `subnet_id` `DATABASE_SUBNET_NOT_ALLOWED`: a standard zone takes no subnet. Leave out `subnet_id`.
@@ -14955,6 +16175,13 @@ export interface operations {
        *     `access_rules` `DUPLICATE_ACCESS_RULE`: the same range appears twice (after masking host bits). Remove the repeat.
        *     `admin_username` `INVALID_DATABASE_ADMIN_USERNAME`: use 3 to 32 lowercase letters, digits or underscores, starting with a letter, and not a reserved name (`root`, `postgres`, `public`, `none`, `all`, `user`, `sys`, `system`, `replication`, `current_user`, `current_role`, `session_user`, or a name starting with `pg_`, `mysql`, `mariadb` or `pantech`).
        *     `password` `INVALID_DATABASE_PASSWORD`: use 16 to 128 printable ASCII characters with no spaces, single or double quotes, or backslashes; or leave it out to have one generated.
+       *     `custom_port` `INVALID_DATABASE_PORT`: use a port from 1024 to 65535 other than 4444, 6032, 6033, 6070, 6432, 33060 and 33062.
+       *     `charset` `INVALID_DATABASE_CHARSET`: the engine does not offer that charset or collation, or the two do not go together.
+       *     `timezone` `INVALID_DATABASE_TIMEZONE`: use `UTC` or a region's time zone, such as `Africa/Lagos`.
+       *     `initial_database_name` `INVALID_DATABASE_OBJECT_NAME`: use 1 to 63 lowercase letters, digits or underscores, starting with a letter, and not a reserved name.
+       *     `auto_pause_minutes` `INVALID_DATABASE_AUTO_PAUSE`: use 0, or from 15 to 10080.
+       *     `provisioned_iops` `INVALID_DATABASE_IOPS`: send it with `storage_tier` `provisioned_iops`, as one of the zone's amounts from `GET /public/v1/database-engines`.
+       *     `DATABASE_SETTINGS_FOLLOW_SOURCE`: a read replica has its primary's port, charset, collation, timezone and audit logging, and a restore has its data's charset, collation and databases. Leave them out.
        *     `storage_gb` `INVALID_DATABASE_STORAGE`: use at least the plan's `disk_gb`, at most 2000, and above the plan's size a multiple of 10. Leave it out for the plan's size.
        *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
        */
@@ -14967,6 +16194,15 @@ export interface operations {
         };
       };
       429: components["responses"]["RateLimited"];
+      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: a setting that is not available yet was set to something other than its default (connection pooling, which is turned on once the database runs, or provisioned IOPS in a zone that does not offer them). Leave it out. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       /**
        * @description `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        *     `DATABASES_UNAVAILABLE`: managed databases are not available on this platform yet. Try again later, or contact support.
@@ -15035,7 +16271,10 @@ export interface operations {
   };
   deleteDatabase: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Keep a last snapshot of the database under this name. The database is deleted only once that snapshot is finished; if it cannot be taken, the operation fails with `DATABASE_FINAL_SNAPSHOT_FAILED` and the data is kept. The snapshot is billed like any other until you delete it, and you can restore a new database from it. Left out, no snapshot is kept for you. */
+        final_snapshot_name?: string;
+      };
       header: {
         /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -15118,6 +16357,103 @@ export interface operations {
        *     `PROVISIONING_UNAVAILABLE`: the provisioning service is temporarily unavailable. Wait a few seconds, then retry with the same `Idempotency-Key`.
        */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  updateDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The database's id, e.g. `db_...`. */
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name?: string;
+          deletion_protection?: boolean;
+          tags?: {
+            [key: string]: string;
+          };
+          /** @description Day of the weekly maintenance window, 0 (Sunday) to 6, in UTC. */
+          maintenance_window_day?: number;
+          /** @description Hour the weekly maintenance window starts, in UTC. */
+          maintenance_window_hour_utc?: number;
+          /** @description Apply engine minor updates automatically in the maintenance window. */
+          auto_minor_version_upgrade?: boolean;
+          /** @description Hour the daily automated backup is taken, in UTC. */
+          backup_window_hour_utc?: number;
+          /** @description Days automated daily backups are kept; 0 turns them off. */
+          backup_retention_days?: number;
+          /** @description Grow storage on its own when less than 10% of it is free. */
+          storage_autoscaling_enabled?: boolean;
+          /** @description The most storage autoscaling grows to, in GB. Left out when turning autoscaling on, it is the most the plan allows. */
+          max_storage_gb?: number;
+          /** @description Parameter group (dbpg_...) to attach. It must be for the database's engine and version, or the answer is `DATABASE_PARAMETER_GROUP_INVALID`. An empty string detaches the current group, and the database goes back to its engine's defaults. Left out, the group stays. */
+          parameter_group_id?: string;
+          performance_insights_enabled?: boolean;
+          performance_insights_retention_days?: number;
+          /** @description Point-in-time recovery. Needs `backup_retention_days` of 1 or more. */
+          pitr_enabled?: boolean;
+          /** @description Allow 15-minute logins from `POST /public/v1/databases/{database_id}/iam-token`. */
+          iam_auth_enabled?: boolean;
+          /** @description Record activity in the audit log (`GET /public/v1/databases/{database_id}/logs?type=audit`). Applied within about 10 minutes. On PostgreSQL it takes effect at the next restart: the database then shows `pending_reboot`. */
+          audit_logging_enabled?: boolean;
+          /** @description Stop the database after this many minutes with no connections: 15 to 10080, or 0 to leave it running. It does not start by itself when an application connects. */
+          auto_pause_minutes?: number;
+          /** @description Reachable from the internet at `public_endpoint`, from the addresses its access rules allow. Databases in a VPC subnet only. The public address is billed hourly while it is held. */
+          publicly_accessible?: boolean;
+          private_link_enabled?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description The updated database. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Database"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description `DATABASE_AUTO_PAUSE_NOT_ALLOWED`: a read replica, or a database with a standby, cannot pause on its own. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `DATABASE_PITR_NEEDS_BACKUPS`: point-in-time recovery needs `backup_retention_days` of 1 or more.
+       *     `INVALID_DATABASE_AUTO_PAUSE`: `auto_pause_minutes` must be 0 or from 15 to 10080.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: the request changes a setting that cannot be changed on a running database or is not available yet (storage tier or IOPS, private endpoint setting, cross-region backup copies). Sending the current value is accepted. A field left out keeps its current value. */
+      501: {
         headers: {
           [name: string]: unknown;
         };
@@ -15659,6 +16995,1559 @@ export interface operations {
        *     `PROVISIONING_UNAVAILABLE`: the provisioning service is temporarily unavailable. Wait a few seconds, then retry with the same `Idempotency-Key`.
        */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  rebootDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The database's id, e.g. `db_...`. */
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  resizeDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The database's id, e.g. `db_...`. */
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          plan_slug: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  getDatabaseMetrics: {
+    parameters: {
+      query?: {
+        interval?: "1h" | "24h" | "7d" | "30d";
+      };
+      header?: never;
+      path: {
+        /** @description The database's id, e.g. `db_...`. */
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Utilization metrics and disk usage summary. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            interval: string;
+            available: boolean;
+            /** Format: date-time */
+            sampled_at?: string | null;
+            points: Record<string, never>[] | null;
+            disk_total_bytes: number | null;
+            disk_used_bytes: number | null;
+            disk_avail_bytes: number | null;
+            disk_used_percent: number | null;
+            /** Format: date-time */
+            disk_metrics_updated_at: string | null;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  listDatabaseMaintenance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Maintenance events list. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            events: Record<string, never>[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  applyDatabaseMaintenance: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  getDatabaseLogs: {
+    parameters: {
+      query?: {
+        /** @description Which log. Defaults to error. */
+        type?: "error" | "slow" | "audit";
+        /** @description How many of the last lines to return. Defaults to 100. */
+        tail?: number;
+      };
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recent database log lines. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            type: string;
+            lines: string[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  listDatabaseAlerts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Alert rules list. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            rules: components["schemas"]["DatabaseAlertRule"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  upsertDatabaseAlert: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          metric: "disk_used_percent" | "cpu_percent" | "connections_percent";
+          threshold: number;
+          enabled?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Upserted alert rule. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseAlertRuleSaved"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  deleteDatabaseAlert: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description `DATABASE_ALERT_RULE_NOT_FOUND`: no alert with this id exists on this database. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createDatabaseUser: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description 1-63 lowercase letters, digits or underscores, starting with a letter. Not the admin login or a reserved name. */
+          username: string;
+          password: string;
+          /** @description Optional. A logical database the new user gets all privileges on. Without it the user can sign in but has no access to any database. */
+          database?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  deleteDatabaseUser: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  createLogicalDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  deleteLogicalDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        db_name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  listDatabaseReplicas: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description List of read replicas. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            replicas: components["schemas"]["Database"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  createDatabaseReplica: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name: string;
+          plan_slug?: string;
+          /**
+           * @description How long after its primary the replica applies each change, up to 24 hours. Cannot be changed later.
+           * @default 0
+           */
+          replication_delay_seconds?: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `order_id` or `operation_id`. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseReplicaAccepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  promoteDatabaseReplica: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  failoverDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  configureDatabasePooling: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Run the pooler (true) or stop it (false). */
+          enabled: boolean;
+          /**
+           * @description Defaults to `transaction`.
+           * @enum {string}
+           */
+          pool_mode?: "transaction" | "session";
+          /** @description Server connections per database and login. Defaults to 25. */
+          pool_size?: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. If the change fails, the database keeps the pooling it had. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description Database not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The database is not running. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description `INVALID_DATABASE_POOLING`: `pool_mode` is not `transaction` or `session`, or `pool_size` is outside 1-500. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listDatabaseEncryptionKeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The keys. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            encryption_keys: components["schemas"]["DatabaseEncryptionKey"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  createDatabaseEncryptionKey: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description 1 to 128 characters. */
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The key, being made. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseEncryptionKey"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description The `code` says what was refused; see the description. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteDatabaseEncryptionKey: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        encryption_key_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The key, being deleted. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseEncryptionKey"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The `code` says what was refused; see the description. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  enableDatabaseEncryptionKey: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        encryption_key_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The key, being enabled. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseEncryptionKey"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The `code` says what was refused; see the description. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  disableDatabaseEncryptionKey: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        encryption_key_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The key, being disabled. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseEncryptionKey"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The `code` says what was refused; see the description. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listDatabasePrivateEndpoints: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The private endpoints. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            private_endpoints: components["schemas"]["DatabasePrivateEndpoint"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createDatabasePrivateEndpoint: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description An active subnet of another of your VPCs, in the database's zone. */
+          subnet_id: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The endpoint, being made. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabasePrivateEndpoint"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The `code` says what was refused; see the description. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description The `code` says what was refused; see the description. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteDatabasePrivateEndpoint: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        endpoint_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The endpoint, being deleted. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabasePrivateEndpoint"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The `code` says what was refused; see the description. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The `code` says what was refused; see the description. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listDatabaseParameterGroups: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description List of parameter groups. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            parameter_groups: components["schemas"]["DatabaseParameterGroup"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  createDatabaseParameterGroup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name: string;
+          engine: string;
+          version: string;
+          description?: string;
+          parameters?: {
+            [key: string]: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Created parameter group. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseParameterGroup"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  deleteDatabaseParameterGroup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        group_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description `DATABASE_PARAMETER_GROUP_NOT_FOUND`: no parameter group with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_PARAMETER_GROUP_IN_USE`: a database, or an unfinished blue-green deployment, uses the group. Give those databases another group, or delete them, first. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  updateDatabaseParameterGroup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        group_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          description?: string;
+          parameters?: {
+            [key: string]: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Updated parameter group. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseParameterGroup"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  updateDatabaseExtensions: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          extensions: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  getDatabaseInsights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Query insights. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Whether the engine's statement statistics are on. */
+            enabled: boolean;
+            /** @description Always 0. Statistics are cumulative since the engine last reset them, not kept for a period. */
+            retention_days: number;
+            /** @description The statement texts of queries, in the same order. */
+            top_queries: string[];
+            queries: {
+              /** @description Normalized statement text */
+              query: string;
+              /** Format: int64 */
+              calls: number;
+              total_ms: number;
+              mean_ms: number;
+              /** Format: int64 */
+              rows: number;
+            }[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  getDatabaseRecommendations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Automated operational recommendations. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            recommendations: Record<string, never>[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  upgradeDatabaseMajorVersion: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          target_version: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Accepted. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  listDatabaseBlueGreen: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployments. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            deployments: components["schemas"]["DatabaseBlueGreenDeployment"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  createDatabaseBlueGreen: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The green's plan, by slug. Left out, the database's own. */
+          target_plan?: string;
+          /** @description The green's parameter group, for the database's engine and version. Left out, the database's own. */
+          target_parameter_group_id?: string;
+          /**
+           * @description The green's engine version: the database's own, or a newer
+           *     version of its engine that is offered in its region. A
+           *     newer version needs a parameter group made for it, or
+           *     for any version, if the database has one.
+           *     Left out, the database's own.
+           */
+          target_engine_version?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The deployment; the green is being built. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseBlueGreenDeployment"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  switchoverDatabaseBlueGreen: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        deployment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  cancelDatabaseBlueGreen: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+        deployment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployment. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseBlueGreenDeployment"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  mintDatabaseIAMToken: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /**
+           * @description The database user the login acts as: the admin login or one of the database's users.
+           * @example app
+           */
+          database_user: string;
+        };
+      };
+    };
+    responses: {
+      /** @description A temporary login. Secret. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /**
+             * @description The user name to connect with: `pantech_iam_` and 16 letters and digits.
+             * @example pantech_iam_k3v9x0q2m7d1w8ab
+             */
+            login: string;
+            /** @description The login's password. Secret: shown once. */
+            token: string;
+            /** @description The database user the login acts as. */
+            database_user: string;
+            /**
+             * Format: date-time
+             * @description When the login stops working for new connections.
+             */
+            expires_at: string;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description Database not found; or `DATABASE_USER_NOT_FOUND`: the database user does not exist on it. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_IAM_AUTH_NOT_ENABLED`: turn on `iam_auth_enabled` first. `DATABASE_NOT_RUNNING`: the database is not running. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description `INVALID_DATABASE_OBJECT_NAME`: `database_user` is missing or not a database user's name. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_TEMPORARY_LOGIN_LIMIT`: the database has 50 unexpired temporary logins. Retry once older ones expire. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: this database's server was created before temporary logins. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_SERVER_UNREACHABLE` or `DATABASE_TEMPORARY_LOGIN_NOT_RECORDED`: try again. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  exportDatabase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes, then list the exports for the link. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description Database not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `DATABASE_NOT_RUNNING`: the database is not running; or it is changing (retry once its current operation has finished). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listDatabaseExports: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        database_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The exports. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            exports: {
+              /** @description dbx_… */
+              id: string;
+              database_id: string;
+              operation_id: string;
+              /** @enum {string} */
+              status: "pending" | "starting" | "running" | "succeeded" | "failed";
+              /**
+               * Format: int64
+               * @description The data's size when the export began: what is billed.
+               */
+              data_bytes: number;
+              /**
+               * Format: int64
+               * @description The gzip file's size; 0 until it succeeds.
+               */
+              size_bytes: number;
+              /** @description The file's SHA-256, hex. Once it succeeds. */
+              sha256?: string | null;
+              /** @description Why it failed: DATABASE_EXPORT_FAILED, DATABASE_EXPORT_TOO_LARGE, DATABASE_EXPORT_INTERRUPTED, DATABASE_EXPORT_TIMED_OUT, DATABASE_EXPORT_BUSY, DATABASE_NOT_READY or DATABASE_FEATURE_NOT_AVAILABLE. */
+              failure_code?: string | null;
+              /** Format: date-time */
+              created_at: string;
+              /** Format: date-time */
+              completed_at?: string | null;
+              /**
+               * Format: date-time
+               * @description When the link stops working and the file is deleted.
+               */
+              expires_at?: string | null;
+              /**
+               * Format: uri
+               * @description A signed link to the file, while it can be downloaded. Anyone holding it can download the data: treat it as a secret.
+               */
+              download_url?: string | null;
+              /**
+               * Format: uri
+               * @description The same link for downloading over the internet, from outside your servers on the private network. Null when the file cannot be downloaded or internet downloads are not offered. Treat it as a secret too.
+               */
+              internet_download_url?: string | null;
+            }[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description Database not found. */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -20629,7 +23518,7 @@ export interface operations {
               [key: string]: string;
             };
             /** Format: date-time */
-            expires_at: string;
+            expires_at: string | null;
             bucket_name: string;
           };
         };
@@ -21655,7 +24544,7 @@ export interface operations {
           permissions: "read_only" | "write_only" | "read_write";
           prefixes?: string[];
           /** Format: date-time */
-          expires_at?: string;
+          expires_at?: string | null;
         };
       };
     };
