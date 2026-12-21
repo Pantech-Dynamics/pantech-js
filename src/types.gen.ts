@@ -10684,8 +10684,6 @@ export interface components {
       audit_logging_enabled?: boolean;
       /** @description Allow 15-minute logins from `POST /databases/{database_id}/iam-token`. Turning it off stops new ones; those already given out end at their own expiry. */
       iam_auth_enabled?: boolean;
-      /** @description Optional secondary region for cross-region backup replication. */
-      backup_replication_region?: string;
       /** @description Stop the database after this many minutes with no connections: 15 to 10080, or 0 (the default) to leave it running. A stopped database is billed for storage only. It does not start by itself when an application connects: start it with `POST /public/v1/databases/{database_id}/start`. Checked about every 10 minutes. Not allowed on a read replica or a database with a standby. */
       auto_pause_minutes?: number;
     };
@@ -10818,8 +10816,6 @@ export interface components {
       audit_logging_enabled: boolean;
       /** @description Whether 15-minute logins (`POST /databases/{database_id}/iam-token`) are allowed. */
       iam_auth_enabled: boolean;
-      /** @description Secondary region for cross-region backup replication, or null. */
-      backup_replication_region: string | null;
       /** @description Pause the database after this many minutes with no connections; 0 never does. */
       auto_pause_minutes: number;
       /**
@@ -16452,7 +16448,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: the request changes a setting that cannot be changed on a running database or is not available yet (storage tier or IOPS, private endpoint setting, cross-region backup copies). Sending the current value is accepted. A field left out keeps its current value. */
+      /** @description `DATABASE_FEATURE_NOT_AVAILABLE`: the request changes a setting that cannot be changed on a running database or is not available yet (storage tier or IOPS, private endpoint setting). Sending the current value is accepted. A field left out keeps its current value. */
       501: {
         headers: {
           [name: string]: unknown;
