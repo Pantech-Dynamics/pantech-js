@@ -17,7 +17,8 @@ export interface IfMatchOptions extends RequestOptions {
  * Response fields that are secrets: a registry or tunnel credential's
  * `secret`, a tunnel credential's `enrollment_code` and the `login_command`
  * that contains it, an exported `private_key_pem`, an object storage key's
- * `secret_access_key`, a one-click app's `password`, and `user_data`.
+ * `secret_access_key`, a one-click app's or a database's generated `password`,
+ * a temporary database login's `token`, a function key's `key`, and `user_data`.
  */
 const SECRET_FIELDS = [
   "secret",
@@ -26,6 +27,8 @@ const SECRET_FIELDS = [
   "private_key_pem",
   "secret_access_key",
   "password",
+  "token",
+  "key",
   "user_data",
 ] as const;
 

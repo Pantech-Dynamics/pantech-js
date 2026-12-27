@@ -1,6 +1,6 @@
 import type { RequestOptions } from "../client.js";
 import { type OrderRef, type OrderWaitOptions, orderId, waitForOrder } from "../orders.js";
-import { APIResource } from "../resource.js";
+import { APIResource, hideSecrets } from "../resource.js";
 import type {
   BodyOf as B,
   ItemOf as I,
@@ -26,10 +26,12 @@ export class Databases extends APIResource {
 
   /**
    * Orders a database. A generated admin password is in this response only;
-   * follow the order with `client.databaseOrders.wait(order)`.
+   * follow the order with `client.databaseOrders.wait(order)`. `password` is
+   * non-enumerable: `order.password` reads it, but console.log and
+   * JSON.stringify leave it out. Copy it to your secret store explicitly.
    */
-  create(body: B<"createDatabase">, options?: RequestOptions): Promise<R<"createDatabase">> {
-    return this._post("/databases", body, options);
+  async create(body: B<"createDatabase">, options?: RequestOptions): Promise<R<"createDatabase">> {
+    return hideSecrets(await this._post<R<"createDatabase">>("/databases", body, options));
   }
 
   get(databaseId: string, options?: RequestOptions): Promise<R<"getDatabase">> {
@@ -66,9 +68,14 @@ export class Databases extends APIResource {
     return this._put(path`/databases/${databaseId}/password`, body, options);
   }
 
-  /** Generates a new admin password, returned in this response only. */
-  resetPassword(databaseId: string, options?: RequestOptions): Promise<R<"resetDatabasePassword">> {
-    return this._post(path`/databases/${databaseId}/reset-password`, undefined, options);
+  /**
+   * Generates a new admin password, returned in this response only.
+   * `password` is non-enumerable: read it explicitly.
+   */
+  async resetPassword(databaseId: string, options?: RequestOptions): Promise<R<"resetDatabasePassword">> {
+    return hideSecrets(
+      await this._post<R<"resetDatabasePassword">>(path`/databases/${databaseId}/reset-password`, undefined, options),
+    );
   }
 
   start(databaseId: string, options?: RequestOptions): Promise<R<"startDatabase">> {
@@ -198,13 +205,15 @@ export class Databases extends APIResource {
     return this._get(path`/databases/${databaseId}/replicas`, undefined, options);
   }
 
-  /** Creates a read replica. */
-  createReplica(
+  /** Creates a read replica. A generated `password` is non-enumerable: read it explicitly. */
+  async createReplica(
     databaseId: string,
     body: B<"createDatabaseReplica">,
     options?: RequestOptions,
   ): Promise<R<"createDatabaseReplica">> {
-    return this._post(path`/databases/${databaseId}/replicas`, body, options);
+    return hideSecrets(
+      await this._post<R<"createDatabaseReplica">>(path`/databases/${databaseId}/replicas`, body, options),
+    );
   }
 
   /** Makes a read replica a standalone database. */
@@ -309,13 +318,20 @@ export class Databases extends APIResource {
     return this._post(path`/databases/${databaseId}/blue-green/${deploymentId}/cancel`, undefined, options);
   }
 
-  /** Makes a 15-minute login that acts as one of the database's users. Sent once: never retried, so a lost answer does not make a second login. */
-  createTemporaryLogin(
+  /**
+   * Makes a 15-minute login that acts as one of the database's users. Sent once: never retried, so a lost answer
+   * does not make a second login. `token` is non-enumerable: read it explicitly.
+   */
+  async createTemporaryLogin(
     databaseId: string,
     body: B<"mintDatabaseIAMToken">,
     options?: RequestOptions,
   ): Promise<R<"mintDatabaseIAMToken">> {
-    return this._post(path`/databases/${databaseId}/iam-token`, body, options, { noRetry: true });
+    return hideSecrets(
+      await this._post<R<"mintDatabaseIAMToken">>(path`/databases/${databaseId}/iam-token`, body, options, {
+        noRetry: true,
+      }),
+    );
   }
 
   /** Starts an export of a database's data as a gzip-compressed SQL file. */

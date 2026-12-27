@@ -43,7 +43,13 @@ until then.
   still answered from the first attempt; nothing changes for callers.
 - Webhooks: the `image.*` and `tunnel.*` event types are documented in the README.
 - Development: the test tooling's `tinypool` and `vite` are pinned to fixed releases (`overrides`), clearing the
-  critical advisories `npm audit` reported for them. Nothing ships to users from these.
+  critical advisories `npm audit` reported for them. Nothing ships to users from these. Those releases need
+  Node.js 20.19+, so CI runs the unit tests on Node.js 20 and 22 and, on Node.js 18, type checks, builds and smoke
+  tests the package (the README lists the supported runtimes).
+- Generated secrets in other responses are now non-enumerable too, like the new ones: the admin `password` from
+  `databases.create`, `databases.resetPassword` and `databases.createReplica`, the `token` from
+  `databases.createTemporaryLogin` and the `key` from `functions.keys.create`. Reading the property works as before;
+  `console.log`, `util.inspect`, `Object.keys` and `JSON.stringify` leave it out.
 - `storage_tier` and `provisioned_iops` are removed from the database types, and `provisioned_iops` from the engine catalogue's storage: the provisioned-IOPS storage tier is no longer offered.
 
 ## 0.16.0 (2026-12-21)
