@@ -6,11 +6,13 @@ until then.
 
 ## Unreleased
 
+## 0.17.0 (2026-12-27)
+
+### Security
+
 - Security: the client never follows redirects (`redirect: "manual"`); a `3xx` answer throws a `PantechError`, so the
   API key is never sent to another address. Response bodies are capped at `maxResponseBytes` (default 32 MiB, as in
   the Go and Python SDKs): a larger one is abandoned while streaming and throws. Error bodies are read up to 1 MiB.
-
-## 0.17.0 (2026-12-27)
 
 - Custom images: `images.get`, `images.create` (from a stopped instance or a snapshot of its main disk),
   `images.update` and `images.delete`; `images.list({ visibility })` (`all`, `public` or `private`). `Image` carries
