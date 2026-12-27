@@ -66,11 +66,18 @@ new Pantech({
   baseURL: "https://api.example.com/public/v1",
   maxRetries: 3, // default
   timeout: 60_000, // per attempt, in ms (default)
+  maxResponseBytes: 32 * 1024 * 1024, // largest response read (default 32 MiB)
   fetch: customFetch, // default: globalThis.fetch
 });
 ```
 
 Every method takes per-call options last: `{ signal, timeout, maxRetries, idempotencyKey, headers }`.
+
+The client never follows a redirect: the API does not send any, and following one could carry your
+request, and its API key, to another address. A `3xx` answer throws a `PantechError` that says so;
+check that `baseURL` is the API's own `https://…/public/v1` address. A response body larger than
+`maxResponseBytes` is abandoned as soon as it passes the limit and throws, so a broken or hostile
+server cannot exhaust your memory. A custom `fetch` receives `redirect: "manual"` and should honour it.
 
 ## Resources
 

@@ -3,6 +3,7 @@ export {
   type BinaryBody,
   type ClientOptions,
   DEFAULT_BASE_URL,
+  DEFAULT_MAX_RESPONSE_BYTES,
   type HTTPMethod,
   Pantech,
   type RequestOptions,
