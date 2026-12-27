@@ -50,3 +50,9 @@ export type ResourceMapNodeKind = components["schemas"]["ResourceMapNode"]["kind
 
 /** How two resource map nodes are linked. */
 export type ResourceMapEdgeKind = components["schemas"]["ResourceMapEdge"]["kind"];
+
+/** How a Valkey database makes room when its data reaches the memory limit; `noeviction` (the default) keeps every key. */
+export type DatabaseEvictionPolicy = NonNullable<components["schemas"]["Database"]["eviction_policy"]>;
+
+/** Whether an image is Pantech's (`public`) or your organization's own custom image (`private`). */
+export type ImageVisibility = NonNullable<components["schemas"]["Image"]["visibility"]>;

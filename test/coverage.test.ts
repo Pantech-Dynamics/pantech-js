@@ -29,6 +29,14 @@ const table: Record<string, Call> = {
   listRegions: (c) => c.regions.list(),
   listPlans: (c) => c.plans.list(),
   listImages: (c) => c.images.list(),
+  getImage: (c) => c.images.get(X),
+  createImage: (c) => c.images.create(B),
+  updateImage: (c) => c.images.update(X, B),
+  deleteImage: (c) => c.images.delete(X),
+  listApps: (c) => c.apps.list(),
+  getApp: (c) => c.apps.get(X),
+  getIpPreset: (c) => c.ipPresets.get(X),
+  getRateCard: (c) => c.pricing.rateCard(),
   listDiskOfferings: (c) => c.diskOfferings.list(),
   quoteDiskOffering: (c) => c.diskOfferings.quote(X),
   listDatabaseEngines: (c) => c.databaseEngines.list(),
@@ -53,6 +61,10 @@ const table: Record<string, Call> = {
   listInstances: (c) => c.instances.list(),
   createInstance: (c) => c.instances.create(B),
   getInstance: (c) => c.instances.get(X),
+  getInstanceApp: (c) => c.instances.app.get(X),
+  revealInstanceAppCredentials: (c) => c.instances.app.revealCredentials(X),
+  openInstanceAppAdmin: (c) => c.instances.app.openAdmin(X),
+  addInstanceAppSubnetRules: (c) => c.instances.app.addSubnetRules(X, { acknowledge_subnet_wide: true }),
   deleteInstance: (c) => c.instances.delete(X),
   openInstanceConsole: (c) => c.instances.openConsole(X),
   issueVolumeKeyCredential: (c) => c.instances.issueVolumeKeyCredential(X),
@@ -119,6 +131,23 @@ const table: Record<string, Call> = {
   getLoadBalancer: (c) => c.loadBalancers.get(X),
   updateLoadBalancer: (c) => c.loadBalancers.update(X, B),
   deleteLoadBalancer: (c) => c.loadBalancers.delete(X),
+  setLoadBalancerSecurity: (c) => c.loadBalancers.setSecurity(X, B),
+  listLoadBalancerWafEvents: (c) => c.loadBalancers.listWafEvents(X),
+  // Tunnels
+  listTunnels: (c) => c.tunnels.list(),
+  createTunnel: (c) => c.tunnels.create(),
+  getTunnel: (c) => c.tunnels.get(X),
+  updateTunnel: (c) => c.tunnels.update(X, B),
+  deleteTunnel: (c) => c.tunnels.delete(X),
+  getTunnelSummary: (c) => c.tunnels.summary(),
+  listTunnelDomains: (c) => c.tunnels.domains.list(X),
+  addTunnelDomain: (c) => c.tunnels.domains.add(X, B),
+  updateTunnelDomain: (c) => c.tunnels.domains.update(X, Y, B),
+  removeTunnelDomain: (c) => c.tunnels.domains.remove(X, Y),
+  verifyTunnelDomain: (c) => c.tunnels.domains.verify(X, Y),
+  listTunnelCredentials: (c) => c.tunnels.credentials.list(),
+  createTunnelCredential: (c) => c.tunnels.credentials.create(B),
+  revokeTunnelCredential: (c) => c.tunnels.credentials.revoke(X),
   // Kubernetes
   listKubernetesClusters: (c) => c.kubernetes.list(),
   createKubernetesCluster: (c) => c.kubernetes.create(B),
@@ -557,7 +586,7 @@ function expectedPath(template: string): string {
 }
 
 /** Writes that change nothing and take no Idempotency-Key, so the SDK sends none. */
-const noIdempotencyKey = new Set(["draftGoal"]);
+const noIdempotencyKey = new Set(["draftGoal", "revealInstanceAppCredentials"]);
 
 const sse = 'event: operation\ndata: {"id":"x_1","status":"succeeded"}\n\n';
 

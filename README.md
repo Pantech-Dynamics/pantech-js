@@ -19,6 +19,18 @@ cloud.
 npm install @pantechdynamic/sdk
 ```
 
+### Supported runtimes
+
+| Runtime | Versions | How CI checks it |
+| --- | --- | --- |
+| Node.js | 18, 20, 22 and newer | Type check, lint, build and a smoke test of the built package on 18, 20 and 22; the unit tests on 20 and 22 |
+| Bun | 1.x | Smoke test of the built package |
+| Deno | 2.x | Smoke test of the built package |
+
+The package itself needs only the global `fetch` (Node.js 18+). Webhook verification also needs Web Crypto,
+which Node.js 18 provides behind `--experimental-global-webcrypto`. Node.js 18 has reached its end of life
+upstream, so plan to move to 20 or newer; the SDK keeps working on 18 until a major version says otherwise.
+
 ## Quickstart
 
 Create an API key in the console under **Organization › API keys**, then:
@@ -54,22 +66,30 @@ new Pantech({
   baseURL: "https://api.example.com/public/v1",
   maxRetries: 3, // default
   timeout: 60_000, // per attempt, in ms (default)
+  maxResponseBytes: 32 * 1024 * 1024, // largest response read (default 32 MiB)
   fetch: customFetch, // default: globalThis.fetch
 });
 ```
 
 Every method takes per-call options last: `{ signal, timeout, maxRetries, idempotencyKey, headers }`.
 
+The client never follows a redirect: the API does not send any, and following one could carry your
+request, and its API key, to another address. A `3xx` answer throws a `PantechError` that says so;
+check that `baseURL` is the API's own `https://…/public/v1` address. A response body larger than
+`maxResponseBytes` is abandoned as soon as it passes the limit and throws, so a broken or hostile
+server cannot exhaust your memory. A custom `fetch` receives `redirect: "manual"` and should honour it.
+
 ## Resources
 
 | Family | Examples |
 |---|---|
 | Account | `me.get()`, `me.revoke()` |
-| Catalogue | `regions.list()`, `plans.list({ placement })`, `images.list()`, `diskOfferings.quote(slug, { size_gb })`, `databaseEngines.list()`, `kubernetesVersions.list()`, `pricing.estimate({...})` |
-| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.access(id)`, `instances.sizing(id)`, `instances.activity(id)`, `instanceOrders.wait(order)` |
+| Catalogue | `regions.list()`, `plans.list({ placement })`, `images.list({ visibility })`, `images.get/create/update/delete` (custom images), `apps.list/get` (one-click apps), `diskOfferings.list({ currency })`, `diskOfferings.quote(slug, { size_gb, currency })`, `databaseEngines.list()`, `kubernetesVersions.list()`, `pricing.estimate({...})`, `pricing.rateCard()`, `ipPresets.get(name)` |
+| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.app.get/revealCredentials/openAdmin/addSubnetRules`, `instances.access(id)`, `instances.sizing(id)`, `instances.activity(id)`, `instanceOrders.wait(order)` |
 | Networks | `networks.*`, `networks.subnets.list(networkId)`, `networks.firewallRules.create(subnetId, {...})` |
 | Public IPs | `publicIps.*`, `publicIps.portForwardingRules.*` |
-| Load balancers | `loadBalancers.*` |
+| Load balancers | `loadBalancers.*`, `loadBalancers.setSecurity(id, {...})`, `loadBalancers.listWafEvents(id)` / `listAllWafEvents(id)` |
+| Pantech Tunnel | `tunnels.list/listAll/create/get/update/delete/summary`, `tunnels.domains.*` (`add`, `update`, `verify`, `remove`), `tunnels.credentials.*` (`create`, `revoke`) |
 | Kubernetes | `kubernetes.*`, `kubernetes.nodePools.*`, `kubernetes.addons.toggle(...)` |
 | Security groups | `securityGroups.*`, `securityGroups.replaceRules(id, {...})` |
 | Volumes and snapshots | `volumes.*`, `volumes.snapshots.*`, `snapshots.*` |
@@ -506,7 +526,7 @@ await client.functions.deploy(fn.id, {
 });
 // Or a zip of a folder, with its dependencies installed at build (package.json,
 // requirements.txt, go.mod, Gemfile or composer.json):
-// await client.functions.deployZip(fn.id, { runtime: "go1.25" }, await readFile("fn.zip"));
+// await client.functions.deployZip(fn.id, { runtime: "go1.27" }, await readFile("fn.zip"));
 
 const result = await client.functions.invoke(fn.id, { query: { name: "Ada" } });
 // Or hand it work to run later, retried if the handler fails:
@@ -518,7 +538,8 @@ await client.functions.schedules.create(fn.id, { expression: "0 6 * * *", time_z
 ```
 
 Runtimes: `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3` (TypeScript and
-JavaScript), `go1.25`, `ruby3.3` and `php8.4`. The `runtime` field is typed with all nine.
+JavaScript), `go1.27`, `ruby3.3` and `php8.4`, plus `go1.25`, which still deploys but is deprecated
+(a version on it carries `runtime_notice` saying to move to `go1.27`). The `runtime` field is typed with all ten.
 
 Once `versions.list` shows the version `ready`, `fn.url` answers. See the
 [guide](https://docs.pantechdynamics.com/compute/serverless-functions).
@@ -546,6 +567,171 @@ The token's `secret` is non-enumerable: `token.secret` reads it, but `console.lo
 `JSON.stringify(token)` leave it out. `docker login registry.pantechdynamics.com -u pantech -p
 <secret>` then works for that repository; `registry.tokens.delete(id)` revokes it. See
 `examples/container-registry.ts`.
+
+## Custom images and first-boot scripts
+
+A custom image is a copy of one of your servers' main disk that new instances can start from, so
+every server of a fleet starts identical and ready, instead of being set up by hand each time. Make
+one from a **stopped** instance or from a snapshot of an instance's main disk:
+
+```ts
+const op = await client.images.create({ name: "web-golden-2026-12", source: { instance_id: "vm_…" } });
+await client.operations.wait(op); // the image's status is then `available`
+const image = await client.images.get(op.resource_id!);
+
+const order = await client.instances.create({
+  name: "web-2",
+  plan_slug: "s-2vcpu-4gb",
+  image_id: image.id, // instead of image_slug
+  ssh_key_id: "key_…",
+  user_data: "#cloud-config\npackages: [nginx]\n", // optional first-boot script
+});
+await client.instanceOrders.wait(order);
+```
+
+Before imaging, remove secrets (API keys, private keys, `.env` files) and machine-specific files
+from the server: everyone who can launch the image gets a copy of its disk. `images.list({
+visibility: "private" })` lists only your images; `images.delete(id)` stops their billing.
+
+`user_data` (on `instances.create` and `instances.rebuild`) runs once at first boot. Treat it as a
+secret if it holds one: the API never shows it back (an instance only reports
+`user_data_present`), and a refusal (`USER_DATA_TOO_LARGE`, `USER_DATA_INVALID`…) says why, never
+what the script held. Prefer fetching secrets at boot from your own secret store over writing them
+into the script. Custom images need to be enabled for your organization
+(`403 CUSTOM_IMAGES_NOT_ENABLED` until then). See `IMAGE_ERROR_CODES` for every code.
+
+## One-click apps
+
+Install ready-to-use software on a new instance at first boot: pick an app, then pass its `slug`
+as `app_slug`.
+
+```ts
+const app = await client.apps.get("wordpress");
+const order = await client.instances.create({
+  name: "blog",
+  plan_slug: app.min_plan_slug,
+  ssh_key_id: "key_…",
+  app_slug: app.slug,
+  app_settings: { admin_email: "owner@example.com", domain: "blog.example.com" },
+});
+const { instance_id } = await client.instanceOrders.wait(order);
+const installed = await client.instances.app.get(instance_id!);
+
+if (installed.password_available) {
+  // Returned once and deleted as it is returned: store it now.
+  const creds = await client.instances.app.revealCredentials(instance_id!);
+  await saveToPasswordManager(creds.username, creds.password);
+}
+```
+
+- **Preseeded apps** get an administrator password Pantech generates. `revealCredentials` returns it
+  **once**: a second call is `410 APP_CREDENTIALS_ALREADY_SHOWN` (`GoneError`). It is sent without
+  an `Idempotency-Key` and never retried, because there is no copy to replay, and `password` is
+  non-enumerable so `console.log(creds)` does not print it. An AI app's key cannot call it.
+- **First-visitor apps** make whoever opens them first the administrator, so their admin page
+  answers only your address (`app_settings.admin_access_cidr`, or the address you call from) until
+  you have made your account and call `instances.app.openAdmin(id)`.
+
+App settings that do not fit come back as a `422 VALIDATION_FAILED` whose `errors` entry names the
+field and code, e.g. `plan_slug` `APP_PLAN_TOO_SMALL`; `APP_ERROR_CODES` lists them all.
+
+### Apps in a VPC subnet
+
+Outside a VPC the instance gets a firewall of its own that opens only the app's ports. In a VPC
+subnet the firewall rules belong to the subnet, and **a subnet rule admits traffic to every server
+in the subnet**, not only the app's. So Pantech never changes them by itself (`firewall_managed` is
+`false`), and the app is not reachable from the internet until the rules exist, even with
+`app_settings.public_ip`. `instances.app.get` lists what the app needs in `required_subnet_rules`
+(each with `present` and a suggested free `number`), and `subnet_access` is
+`configured_by_customer` once they are all in place.
+
+Safest first: put the app in a subnet of its own; add narrower rules yourself with
+`client.networks.firewallRules.create`; or, once you have reviewed the rules and accept that they
+also apply to the other servers in the subnet, let Pantech add exactly the missing ones:
+
+```ts
+const app = await client.instances.app.get(instanceId);
+for (const r of app.required_subnet_rules ?? []) {
+  if (!r.present) console.log(`will add: ${r.protocol} ${r.port_start}-${r.port_end} from ${r.source} (${r.purpose})`);
+}
+// Must be true; anything else is 422 SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED.
+const updated = await client.instances.app.addSubnetRules(instanceId, { acknowledge_subnet_wide: true });
+console.log(updated.subnet_access, updated.added_subnet_rule_ids);
+```
+
+Calling it again adds nothing; your own rules are never changed, and a deny rule of yours with a
+lower number still takes precedence. The rules Pantech added are removed when the instance is
+deleted. `409 APP_NOT_IN_VPC` means the instance is outside a VPC (its own firewall already opens
+the ports); `422 RULE_NUMBER_TAKEN` means other rules took the suggested numbers at the same
+moment: call again. Deleting such an instance with `public_ip` takes two steps:
+`instances.delete` returns the operation that releases the static IP, and the instance itself is
+deleted automatically about a minute later.
+
+## Load balancer security
+
+An `https` appliance load balancer can filter requests before they reach your servers: a web
+application firewall (WAF), rate limits, IP allow and deny lists, country rules and trusted proxies.
+`setSecurity` replaces the whole configuration, so send everything you want on:
+
+```ts
+await client.operations.wait(
+  await client.loadBalancers.setSecurity("lb_…", {
+    waf: { mode: "detect" }, // log first, then "block" once false positives are excluded
+    rate_limits: [{ path_prefix: "/login", requests: 10, window_seconds: 60, key: "ip", action: "429" }],
+    ip_deny: ["198.51.100.0/24"],
+    trusted_proxies: { preset: "cloudflare" }, // behind Cloudflare: read the visitor's real address
+  }),
+);
+for await (const e of client.loadBalancers.listAllWafEvents("lb_…", { action: "detected" })) {
+  console.log(e.rule_id, e.uri);
+}
+```
+
+Start the WAF in `detect` mode, read the events, add `waf.exclusions` for requests it wrongly
+flags, then switch to `block`. The WAF and country rules are a paid add-on (see
+`pricing.rateCard()`); rate limits, IP lists and trusted proxies are free. WAF events hold your
+visitors' addresses and URLs, so reading them needs a `write` key and the
+`load_balancers:ReadWafEvents` permission. `ipPresets.get("cloudflare")` shows the ranges a preset
+stands for; Pantech keeps them current. `LOAD_BALANCER_ERROR_CODES` lists every code.
+
+## Pantech Tunnel
+
+A tunnel gives a service on your own machine a public HTTPS address,
+`https://<name>.pfargotunnel.com` or your own domain, without opening a port on your router or
+firewall: the `pantech-tunnel` client connects out to Pantech and traffic comes back through it.
+
+```ts
+const tunnel = await client.tunnels.create({ name: "myapp" });
+const credential = await client.tunnels.credentials.create({ name: "laptop" });
+await saveToSecretStore(credential.secret!); // shown only now
+// On your machine:
+//   pantech-tunnel login --credential <secret>
+//   pantech-tunnel http 3000 --name myapp      (tunnel.run_command)
+
+const domain = await client.tunnels.domains.add(tunnel.id, { hostname: "app.example.com" });
+// Create the CNAME and TXT records in domain.records, then:
+await client.tunnels.domains.verify(tunnel.id, domain.id);
+```
+
+A credential's `secret`, `enrollment_code` and `login_command` are returned once, are
+non-enumerable (never printed by `console.log`), and the create is never retried: the API refuses
+a replay with `409 TUNNEL_CREDENTIAL_REPLAYED` rather than send a secret twice. If an answer is
+lost, list your credentials and revoke the one you never received. `enrollment: true` gives a
+one-time login code, valid 15 minutes, instead of a long-lived secret: the safer choice for a
+machine you set up by hand. For a secret, `login_command` never contains it: it reads it from the
+`PANTECH_TUNNEL_CREDENTIAL` environment variable on standard input, so set that variable from your
+secret store on the machine first. `domains.verify` rejects with `409 TUNNEL_DOMAIN_TAKEN` when the
+host name is verified on another tunnel. Tunnels are a preview: `403 TUNNELS_NOT_ENABLED` until enabled for your
+organization. See `TUNNEL_ERROR_CODES` and `examples/tunnel.ts`.
+
+## Managed Valkey
+
+`databases.create({ engine: "valkey", … })` creates a managed Valkey database (an in-memory key-value store for caches, sessions and queues).
+Its `connection_uri` is `rediss://<user>@<host>:<port>/0` (TLS only, password not included), and
+`eviction_policy` decides what happens at the memory limit: `noeviction` (the default) keeps every
+key and refuses writes, which queues need; `allkeys-lru` suits a cache. Change it later with
+`databases.update(id, { eviction_policy })`. SQL-only features answer `422
+ENGINE_FEATURE_UNSUPPORTED` on Valkey.
 
 ## DNS and domains
 
@@ -628,7 +814,7 @@ try {
 
 Subclasses: `BadRequestError` (400), `AuthenticationError` (401), `PaymentRequiredError` (402),
 `PermissionDeniedError` (403), `NotFoundError` (404), `ConflictError` (409),
-`PreconditionFailedError` (412), `ValidationError` (422), `RateLimitError` (429),
+`GoneError` (410), `PreconditionFailedError` (412), `ValidationError` (422), `RateLimitError` (429),
 `InternalServerError` (5xx), `APIConnectionError` and `APITimeoutError` (no answer).
 
 DNS and domain codes are typed: `DNSErrorCode` and `DomainErrorCode` are unions of every code those
@@ -636,21 +822,28 @@ endpoints answer with (`DNS_RECORD_EXISTS`, `VERSION_CONFLICT`, `DOMAIN_NOT_AVAI
 runtime in `DNS_ERROR_CODES` and `DOMAIN_ERROR_CODES` (and `RegistryErrorCode`,
 `REGISTRY_ERROR_CODES` for the container registry, `IamErrorCode`, `IAM_ERROR_CODES` for access
 policies, `CertificateErrorCode`, `CERTIFICATE_ERROR_CODES` for certificates, `GoalErrorCode`,
-`GOAL_ERROR_CODES` for goals), and `isPantechError(err, code)` completes
-them.
+`GOAL_ERROR_CODES` for goals, `ImageErrorCode` / `IMAGE_ERROR_CODES` for custom images and
+`user_data`, `AppErrorCode` / `APP_ERROR_CODES` for one-click apps, `TunnelErrorCode` /
+`TUNNEL_ERROR_CODES` for Pantech Tunnel, `LoadBalancerErrorCode` / `LOAD_BALANCER_ERROR_CODES` for
+load balancers and their security, `DatabaseEngineErrorCode` / `DATABASE_ENGINE_ERROR_CODES` for
+engine-specific database refusals and `PricingErrorCode` / `PRICING_ERROR_CODES` for prices), and
+`isPantechError(err, code)` completes them.
 
 ## Retries and idempotency
 
 Every POST, PUT, PATCH and DELETE carries an `Idempotency-Key` (a random UUID, or yours via
-`idempotencyKey`), and every retry of that call reuses it, so a change cannot happen twice.
-`goals.draft` is the exception: it changes nothing and takes no key.
+`idempotencyKey`), and every retry of that call reuses it, so a change cannot happen twice. The
+API treats the key as optional on a DELETE; the SDK still sends one, so a retried delete is
+answered from the first attempt. `goals.draft` and `instances.app.revealCredentials` are the
+exceptions: they take no key.
 Network errors, timeouts, `429` (after `Retry-After`), `500`, `502`, `503` and `504` are retried up
 to `maxRetries` times with jittered backoff.
 
 The API does not replay some writes by key, so the SDK sends them once (except after a `429`,
 which is refused before anything runs): creating and deleting SSH keys, opening an instance
 console, issuing a volume key credential, rotating an instance's dynamic IP now
-(`instances.dynamicIp.rotate`), creating object storage access keys, emptying a bucket, starting
+(`instances.dynamicIp.rotate`), creating object storage access keys and tunnel credentials, revealing a one-click app's password,
+emptying a bucket, starting
 and completing multipart uploads, testing, deleting, rotating the secret of and redelivering
 webhooks, and `DELETE /me`.
 
@@ -668,13 +861,19 @@ await verifyWebhook({
 ```
 
 It rejects with `WebhookVerificationError` when the signature does not match any `v1` value or
-the timestamp is too old. On Node.js 18, start node with `--experimental-global-webcrypto`
+the timestamp is too old. Event types are `<resource>.<past tense>` (and `<resource>.<verb>_failed`);
+`webhooks.listEventTypes()` lists every one. Custom images publish `image.created`,
+`image.create_failed`, `image.deleted` and `image.delete_failed`; Pantech Tunnel publishes
+`tunnel.created`, `tunnel.deleted`, `tunnel.taken_down` (`data.reason` says why),
+`tunnel.restored` and `tunnel.domain_verified`. Subscribe to `image.*` or `tunnel.*` for all of
+them. On Node.js 18, start node with `--experimental-global-webcrypto`
 (Node.js 20+ needs nothing). See `examples/webhook-receiver.ts`.
 
 ## Examples
 
 `examples/` has `create-instance.ts`, `list.ts`, `right-size.ts`, `goals.ts`, `webhook-receiver.ts`,
-`migrate-from-aws.ts`, `dns-and-domains.ts`, `container-registry.ts`, `access-policies.ts` and `certificates.ts`. With Node.js 23.6+:
+`migrate-from-aws.ts`, `dns-and-domains.ts`, `container-registry.ts`, `access-policies.ts`, `certificates.ts`,
+`tunnel.ts`, `one-click-app.ts` and `load-balancer-security.ts`. With Node.js 23.6+:
 `npm run build && PANTECH_API_KEY=PAN_… node examples/list.ts`.
 
 ## Development

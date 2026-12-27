@@ -1,6 +1,6 @@
 {
   "name": "@pantechdynamic/sdk",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "The official TypeScript and JavaScript SDK for the Pantech Dynamics public API.",
   "license": "MIT",
   "author": "Pantech Dynamics",
@@ -70,5 +70,9 @@
     "typescript": "5.9.3",
     "vitest": "3.2.7",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "tinypool": "2.2.0",
+    "vite": "7.3.8"
   }
 }

@@ -5,9 +5,11 @@
 import { APIConnectionError, APITimeoutError, errorFromResponse, PantechError } from "./errors.js";
 import { Billing } from "./resources/billing.js";
 import {
+  Apps,
   DatabaseEngines,
   DiskOfferings,
   Images,
+  IpPresets,
   KubernetesVersions,
   Plans,
   Pricing,
@@ -34,6 +36,7 @@ import { ResourceMapResource } from "./resources/resource-map.js";
 import { SecurityGroups } from "./resources/security-groups.js";
 import { Snapshots } from "./resources/snapshots.js";
 import { SshKeys } from "./resources/ssh-keys.js";
+import { Tunnels } from "./resources/tunnels.js";
 import { Usage } from "./resources/usage.js";
 import { Volumes } from "./resources/volumes.js";
 import { Webhooks } from "./resources/webhooks.js";
@@ -43,6 +46,10 @@ import { VERSION } from "./version.js";
 export const DEFAULT_BASE_URL = "https://api.pantechdynamics.com/public/v1";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_RETRIES = 3;
+/** 32 MiB: more than any API answer (a receipt PDF, a zone file), as in the Go and Python SDKs. */
+export const DEFAULT_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+/** Error answers are small problem documents; more than this is not read. */
+const MAX_ERROR_BODY_BYTES = 1024 * 1024;
 const MAX_RETRY_AFTER_MS = 60_000;
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -65,6 +72,13 @@ export interface ClientOptions {
   defaultHeaders?: Record<string, string>;
   /** Replaces the `User-Agent` header (`pantech-js/<version>`). Ignored by browsers. */
   userAgent?: string;
+  /**
+   * The largest response body read, in bytes. Default 33554432 (32 MiB). A
+   * larger answer is abandoned as soon as it passes the limit, and the call
+   * throws, so a broken or hostile server cannot exhaust your memory. Does not
+   * apply to `responseType: "response"`, whose body you read yourself.
+   */
+  maxResponseBytes?: number;
 }
 
 /** Per-call options, accepted as the last argument of every method. */
@@ -77,7 +91,10 @@ export interface RequestOptions {
   maxRetries?: number;
   /**
    * The `Idempotency-Key` for a write. One is generated when left out. Reuse
-   * a key only to retry the very same change.
+   * a key only to retry the very same change. The API requires one on POST,
+   * PUT and PATCH and treats it as optional on DELETE; the SDK still sends
+   * one on every DELETE, so a retry after a lost answer is answered from the
+   * first attempt instead of from the resource's new state.
    */
   idempotencyKey?: string;
   /** Extra headers for this call. */
@@ -136,6 +153,7 @@ export class Pantech {
   readonly baseURL: string;
   readonly maxRetries: number;
   readonly timeout: number;
+  readonly maxResponseBytes: number;
   // Private fields are invisible to console.log and JSON.stringify, so the
   // key cannot leak through a logged client.
   readonly #apiKey: string;
@@ -148,7 +166,12 @@ export class Pantech {
   readonly billing: Billing;
   readonly regions: Regions;
   readonly plans: Plans;
+  /** Operating system images, and your own custom images made from a server or snapshot. */
   readonly images: Images;
+  /** One-click apps to install on a new instance (`app_slug` in `instances.create`). */
+  readonly apps: Apps;
+  /** Managed address ranges, such as `cloudflare`, for load balancer security and security group rules. */
+  readonly ipPresets: IpPresets;
   readonly diskOfferings: DiskOfferings;
   readonly databaseEngines: DatabaseEngines;
   readonly kubernetesVersions: KubernetesVersions;
@@ -196,6 +219,8 @@ export class Pantech {
   readonly objectStorage: ObjectStorage;
   /** Object storage buckets, objects, multipart uploads and bucket rules. */
   readonly buckets: Buckets;
+  /** Pantech Tunnel: a public HTTPS address for a service on your own machine. */
+  readonly tunnels: Tunnels;
   readonly operations: Operations;
 
   constructor(options: ClientOptions = {}) {
@@ -209,6 +234,11 @@ export class Pantech {
     this.baseURL = (options.baseURL ?? readEnv("PANTECH_API_URL") ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+    const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
+      throw new PantechError("`maxResponseBytes` must be a positive whole number of bytes.");
+    }
+    this.maxResponseBytes = maxResponseBytes;
     // Looked up per call, so a fetch replaced after construction is used.
     this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.#headers = {
@@ -221,6 +251,8 @@ export class Pantech {
     this.regions = new Regions(this);
     this.plans = new Plans(this);
     this.images = new Images(this);
+    this.apps = new Apps(this);
+    this.ipPresets = new IpPresets(this);
     this.diskOfferings = new DiskOfferings(this);
     this.databaseEngines = new DatabaseEngines(this);
     this.kubernetesVersions = new KubernetesVersions(this);
@@ -253,6 +285,7 @@ export class Pantech {
     this.certificates = new Certificates(this);
     this.objectStorage = new ObjectStorage(this);
     this.buckets = new Buckets(this);
+    this.tunnels = new Tunnels(this);
   }
 
   /**
@@ -290,7 +323,15 @@ export class Pantech {
       const attemptSignal = linkSignal(signal, timeout);
       let res: Response;
       try {
-        res = await this.#fetch(url, { method: req.method, headers, body: payload, signal: attemptSignal.signal });
+        // Redirects are never followed: the API does not send them, and
+        // following one could carry the request (and its key) elsewhere.
+        res = await this.#fetch(url, {
+          method: req.method,
+          headers,
+          body: payload,
+          signal: attemptSignal.signal,
+          redirect: "manual",
+        });
       } catch (err) {
         attemptSignal.done();
         if (signal?.aborted) throw signal.reason;
@@ -302,9 +343,22 @@ export class Pantech {
         throw error;
       }
 
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+        attemptSignal.done();
+        await res.body?.cancel().catch(() => undefined);
+        throw new PantechError(
+          `The Pantech API answered with a redirect${res.status ? ` (HTTP ${res.status})` : ""}. The SDK does not follow redirects, so your API key is never sent to another address. Check that baseURL is the API's own address (https://…/public/v1).`,
+          {
+            status: res.status || undefined,
+            requestId: res.headers.get("x-request-id") ?? undefined,
+            headers: res.headers,
+          },
+        );
+      }
+
       if (res.ok) {
         try {
-          return (await readBody(res, req.responseType)) as T;
+          return (await readBody(res, req.responseType, this.maxResponseBytes)) as T;
         } catch (err) {
           if (signal?.aborted) throw signal.reason;
           if (err instanceof PantechError) throw err;
@@ -317,7 +371,7 @@ export class Pantech {
 
       let text = "";
       try {
-        text = await res.text();
+        text = new TextDecoder().decode(await readCapped(res, Math.min(MAX_ERROR_BODY_BYTES, this.maxResponseBytes)));
       } catch {
         text = "";
       } finally {
@@ -357,11 +411,12 @@ function queryString(query: object | undefined): string {
   return s ? `?${s}` : "";
 }
 
-async function readBody(res: Response, type: APIRequest["responseType"]): Promise<unknown> {
+async function readBody(res: Response, type: APIRequest["responseType"], limit: number): Promise<unknown> {
   if (type === "response") return res;
-  if (type === "arrayBuffer") return res.arrayBuffer();
-  if (type === "text") return res.text();
-  const text = await res.text();
+  const bytes = await readCapped(res, limit);
+  if (type === "arrayBuffer") return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const text = new TextDecoder().decode(bytes);
+  if (type === "text") return text;
   if (res.status === 204 || text === "") return undefined;
   try {
     return JSON.parse(text);
@@ -373,6 +428,48 @@ async function readBody(res: Response, type: APIRequest["responseType"]): Promis
       cause,
     });
   }
+}
+
+/**
+ * Reads a body of at most `limit` bytes. A declared or actual size over the
+ * limit stops the read at once (the stream is cancelled, so the rest is
+ * never downloaded) and throws.
+ */
+async function readCapped(res: Response, limit: number): Promise<Uint8Array> {
+  const declared = Number(res.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > limit) {
+    await res.body?.cancel().catch(() => undefined);
+    throw responseTooLarge(res, limit);
+  }
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw responseTooLarge(res, limit);
+    }
+    chunks.push(value);
+  }
+  if (chunks.length === 1 && chunks[0]) return chunks[0];
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function responseTooLarge(res: Response, limit: number): PantechError {
+  return new PantechError(
+    `The Pantech API's response is larger than ${limit} bytes, so it was not read. If you expect an answer this large, raise the client's maxResponseBytes.`,
+    { status: res.status, requestId: res.headers.get("x-request-id") ?? undefined, headers: res.headers },
+  );
 }
 
 /** 0.5 s, 1 s, 2 s, 4 s… up to 8 s, less up to a quarter at random so clients spread out. */

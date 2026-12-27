@@ -13,8 +13,25 @@ export interface IfMatchOptions extends RequestOptions {
   ifMatch?: number;
 }
 
-/** Response fields that are secrets: a registry token's `secret`, an exported `private_key_pem`, or an object storage key's `secret_access_key`. */
-const SECRET_FIELDS = ["secret", "private_key_pem", "secret_access_key"] as const;
+/**
+ * Response fields that are secrets: a registry or tunnel credential's
+ * `secret`, a tunnel credential's `enrollment_code` and its `login_command`
+ * (which carries the one-time code for an enrollment; for a secret it never
+ * carries the secret, but stays hidden anyway), an exported `private_key_pem`, an object storage key's
+ * `secret_access_key`, a one-click app's or a database's generated `password`,
+ * a temporary database login's `token`, a function key's `key`, and `user_data`.
+ */
+const SECRET_FIELDS = [
+  "secret",
+  "enrollment_code",
+  "login_command",
+  "private_key_pem",
+  "secret_access_key",
+  "password",
+  "token",
+  "key",
+  "user_data",
+] as const;
 
 /**
  * Makes a response's secret fields non-enumerable: `value.secret` still reads

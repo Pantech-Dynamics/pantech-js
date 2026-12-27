@@ -1,6 +1,6 @@
 import type { RequestOptions } from "../client.js";
 import { type OrderRef, type OrderWaitOptions, orderId, waitForOrder } from "../orders.js";
-import { APIResource } from "../resource.js";
+import { APIResource, hideSecrets } from "../resource.js";
 import type {
   BodyOf as B,
   ItemOf as I,
@@ -19,6 +19,8 @@ export class Instances extends APIResource {
   readonly sshAccess: InstanceSshAccess = new InstanceSshAccess(this._client);
   /** Dynamic IP: a public outbound address that rotates on a schedule or on demand. */
   readonly dynamicIp: InstanceDynamicIp = new InstanceDynamicIp(this._client);
+  /** The one-click app an instance was created with. */
+  readonly app: InstanceApps = new InstanceApps(this._client);
 
   /** One page of your instances. */
   list(params: L<"listInstances"> = {}, options?: RequestOptions): Promise<R<"listInstances">> {
@@ -42,6 +44,17 @@ export class Instances extends APIResource {
     return this._get(path`/instances/${instanceId}`, undefined, options);
   }
 
+  /**
+   * Deletes the instance and its root disk; this cannot be undone. Attached
+   * volumes are detached and kept.
+   *
+   * A one-click app instance in a VPC with `app_settings.public_ip` is
+   * deleted in two steps: the returned operation releases the static IP
+   * Pantech attached for it (its `resource_id` is the instance), and the
+   * instance itself is deleted automatically about a minute later. Wait for
+   * the instance to be gone, not only for the operation. The rules Pantech
+   * added for the app go with it; your own resources never do.
+   */
   delete(instanceId: string, options?: RequestOptions): Promise<R<"deleteInstance">> {
     return this._delete(path`/instances/${instanceId}`, options);
   }
@@ -272,5 +285,90 @@ export class InstanceOrders extends APIResource {
   wait(ref: OrderRef, options: OrderWaitOptions<R<"getInstanceOrder">> = {}): Promise<R<"getInstanceOrder">> {
     const id = orderId(ref);
     return waitForOrder(this._client, (signal) => this.get(id, { signal }), `Instance order ${id}`, options);
+  }
+}
+
+/**
+ * The one-click app installed on an instance (`app_slug` at creation): its
+ * install progress, URL and admin access.
+ */
+export class InstanceApps extends APIResource {
+  /**
+   * The app's state: its URL, admin username, whether its password is still
+   * waiting to be shown (`password_available`), and its admin access.
+   * Rejects with `404 INSTANCE_APP_NOT_FOUND` for an instance created without
+   * an app.
+   */
+  get(instanceId: string, options?: RequestOptions): Promise<R<"getInstanceApp">> {
+    return this._get(path`/instances/${instanceId}/app`, undefined, options);
+  }
+
+  /**
+   * Returns the administrator password Pantech generated for a `preseeded`
+   * app, **once**: the API deletes it as it returns it, and a second call
+   * rejects with `410 APP_CREDENTIALS_ALREADY_SHOWN` (GoneError). Store it in
+   * your password manager straight away, then change it inside the app.
+   *
+   * The request is sent once, with no `Idempotency-Key` and no retry, because
+   * the API keeps no copy to replay. `password` is non-enumerable:
+   * `creds.password` reads it, but console.log and JSON.stringify leave it
+   * out. An AI app's key cannot call this (`403 APP_CREDENTIALS_NOT_FOR_AI_APPS`).
+   */
+  async revealCredentials(instanceId: string, options?: RequestOptions): Promise<R<"revealInstanceAppCredentials">> {
+    return hideSecrets(
+      await this._post<R<"revealInstanceAppCredentials">>(
+        path`/instances/${instanceId}/app/credentials`,
+        undefined,
+        options,
+        {
+          noRetry: true,
+          noIdempotencyKey: true,
+        },
+      ),
+    );
+  }
+
+  /**
+   * For a `first_visitor` app (whoever opens it first becomes its
+   * administrator), the admin page answers only your address until you call
+   * this. Create your own admin account in the app first, then open the page
+   * to everyone. SSH stays limited to your address. Rejects with
+   * `409 APP_FIREWALL_NOT_MANAGED` when the instance uses a firewall you
+   * chose: open the port there yourself. In a VPC subnet no subnet rule
+   * changes: `required_subnet_rules` then lists the admin port from
+   * `0.0.0.0/0`, to add yourself or with `addSubnetRules`.
+   */
+  openAdmin(instanceId: string, options?: RequestOptions): Promise<R<"openInstanceAppAdmin">> {
+    return this._post(path`/instances/${instanceId}/app/open-admin`, undefined, options);
+  }
+
+  /**
+   * For an app instance in a VPC subnet: adds the subnet rules the app still
+   * needs (`required_subnet_rules` with `present: false`, from `get`) as
+   * `allow` ingress rules at their suggested numbers.
+   *
+   * Pantech never changes a subnet's rules by itself, because **a subnet rule
+   * admits traffic to every server in the subnet**, not only this instance.
+   * Send `{ acknowledge_subnet_wide: true }` to confirm that; anything else
+   * rejects with `422 SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED`. Rules already
+   * admitted are left alone (calling again adds nothing), your own rules are
+   * never changed, and a deny rule of yours with a lower number still wins.
+   * The rules added are listed in `added_subnet_rule_ids` and removed when
+   * the instance is deleted. To keep other servers closed instead, put the
+   * app in a subnet of its own or add narrower rules with
+   * `client.networks.firewallRules.create`.
+   *
+   * Rejects with `409 APP_NOT_IN_VPC` (outside a VPC its own firewall already
+   * carries the app's ports), `409 APP_SERVER_NOT_ACTIVE`,
+   * `409 FIREWALL_RULES_NOT_SUPPORTED`, `422 RULE_NUMBER_TAKEN` (call again)
+   * or `404 INSTANCE_APP_NOT_FOUND`. Needs `instances:Update` and
+   * `networks:Create`.
+   */
+  addSubnetRules(
+    instanceId: string,
+    body: B<"addInstanceAppSubnetRules">,
+    options?: RequestOptions,
+  ): Promise<R<"addInstanceAppSubnetRules">> {
+    return this._post(path`/instances/${instanceId}/app/subnet-rules`, body, options);
   }
 }

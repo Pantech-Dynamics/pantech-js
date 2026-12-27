@@ -122,6 +122,14 @@ export class RateLimitError extends PantechError {
     this.retryAfterSeconds = init.retryAfterSeconds;
   }
 }
+/**
+ * `410`: what you asked for existed but is gone for good, e.g.
+ * `APP_CREDENTIALS_ALREADY_SHOWN`: a one-click app's password is returned once
+ * and deleted as it is returned. Retrying cannot bring it back.
+ */
+export class GoneError extends PantechError {
+  override name = "GoneError";
+}
 /** `5xx`: something failed on the API's side and the retries ran out. */
 export class InternalServerError extends PantechError {
   override name = "InternalServerError";
@@ -382,6 +390,170 @@ export const GOAL_ERROR_CODES = [
 ] as const;
 export type GoalErrorCode = (typeof GOAL_ERROR_CODES)[number];
 
+/**
+ * The problem `code`s of custom images and first-boot `user_data`, besides
+ * the platform's usual ones. A `user_data` refusal says why it was refused,
+ * never what the script held.
+ */
+export const IMAGE_ERROR_CODES = [
+  "CUSTOM_IMAGES_NOT_ENABLED",
+  "IMAGE_LIMIT_REACHED",
+  "IMAGE_NOT_FOUND",
+  "IMAGE_STILL_CREATING",
+  "IMAGE_SOURCE_REQUIRED",
+  "IMAGE_SOURCE_NOT_READY",
+  "IMAGE_SOURCE_NOT_STOPPED",
+  "IMAGE_SOURCE_NOT_BOOTABLE",
+  "IMAGE_SOURCE_ENCRYPTED",
+  "IMAGE_SOURCE_NOT_SUPPORTED",
+  "IMAGE_REFERENCE_CONFLICT",
+  "IMAGE_NOT_IN_REGION",
+  "PLAN_TOO_SMALL_FOR_IMAGE",
+  "INVALID_VISIBILITY",
+  "INVALID_NAME",
+  "INVALID_DESCRIPTION",
+  "USER_DATA_TOO_LARGE",
+  "USER_DATA_UNRECOGNISED",
+  "USER_DATA_INVALID",
+  "USER_DATA_NOT_SUPPORTED_FOR_IMAGE",
+  "USER_DATA_UNAVAILABLE",
+] as const;
+export type ImageErrorCode = (typeof IMAGE_ERROR_CODES)[number];
+
+/**
+ * The problem `code`s of one-click apps. The `APP_*` codes of
+ * `instances.create` that are about one field (`APP_PLAN_TOO_SMALL`,
+ * `INVALID_APP_ADMIN_EMAIL` and the like) come as a `422 VALIDATION_FAILED`
+ * whose `errors` entry carries the code and names the field.
+ * `APP_CREDENTIALS_ALREADY_SHOWN` is a `410` ({@link GoneError}): the password
+ * was shown once and deleted. `instances.app.addSubnetRules` adds
+ * `SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED` (422, field `acknowledge_subnet_wide`),
+ * `APP_NOT_IN_VPC` and `APP_SERVER_NOT_ACTIVE` (409), and the subnet rule codes
+ * `FIREWALL_RULES_NOT_SUPPORTED` (409) and `RULE_NUMBER_TAKEN` (422: call again).
+ */
+export const APP_ERROR_CODES = [
+  "APPS_NOT_ENABLED",
+  "APPS_UNAVAILABLE",
+  "APP_NOT_FOUND",
+  "INSTANCE_APP_NOT_FOUND",
+  "APP_CREDENTIALS_NOT_FOR_AI_APPS",
+  "APP_CREDENTIALS_ALREADY_SHOWN",
+  "APP_ADMIN_ALREADY_OPEN",
+  "APP_FIREWALL_NOT_MANAGED",
+  "APP_USER_DATA_CONFLICT",
+  "APP_IMAGE_MISMATCH",
+  "APP_PLAN_TOO_SMALL",
+  "APP_PUBLIC_IP_NOT_IN_VPC",
+  "APP_ADMIN_EMAIL_REQUIRED",
+  "INVALID_APP_ADMIN_EMAIL",
+  "INVALID_APP_DOMAIN",
+  "APP_DOMAIN_NOT_SUPPORTED",
+  "INVALID_APP_ADMIN_ACCESS_CIDR",
+  "APP_ADMIN_ACCESS_REQUIRED",
+  "SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED",
+  "APP_NOT_IN_VPC",
+  "APP_SERVER_NOT_ACTIVE",
+  "FIREWALL_RULES_NOT_SUPPORTED",
+  "RULE_NUMBER_TAKEN",
+] as const;
+export type AppErrorCode = (typeof APP_ERROR_CODES)[number];
+
+/**
+ * The problem `code`s of Pantech Tunnel. `TUNNELS_NOT_ENABLED` means the
+ * preview is not on for your organization yet; ask support to enable it.
+ * `TUNNEL_CREDENTIAL_REPLAYED` answers a retried credential creation: the
+ * secret is never sent twice, so list your credentials and revoke the one
+ * that was never received.
+ */
+export const TUNNEL_ERROR_CODES = [
+  "TUNNELS_NOT_ENABLED",
+  "TUNNEL_LIMIT_REACHED",
+  "TUNNEL_NOT_FOUND",
+  "TUNNEL_NAME_TAKEN",
+  "TUNNEL_NAME_INVALID",
+  "TUNNEL_NAME_BLOCKED",
+  "TUNNEL_TAKEN_DOWN",
+  "TUNNEL_DOMAIN_LIMIT_REACHED",
+  "TUNNEL_DOMAIN_NOT_FOUND",
+  "TUNNEL_DOMAIN_TAKEN",
+  "TUNNEL_DOMAIN_INVALID",
+  "TUNNEL_DOMAIN_CERTIFICATE_INVALID",
+  "TUNNEL_DOMAIN_NOT_VERIFIED",
+  "TUNNEL_CREDENTIAL_LIMIT_REACHED",
+  "TUNNEL_CREDENTIAL_NOT_FOUND",
+  "TUNNEL_CREDENTIAL_REPLAYED",
+] as const;
+export type TunnelErrorCode = (typeof TUNNEL_ERROR_CODES)[number];
+
+/**
+ * The problem `code`s of load balancers and their security settings (WAF,
+ * rate limits, IP lists, country rules, trusted proxies), besides the
+ * platform's usual ones.
+ */
+export const LOAD_BALANCER_ERROR_CODES = [
+  "INVALID_NAME",
+  "INVALID_ALGORITHM",
+  "INVALID_PORT",
+  "INVALID_CIDR",
+  "TOO_MANY_CIDRS",
+  "IPV6_NOT_SUPPORTED",
+  "LOAD_BALANCER_NOT_CHANGEABLE",
+  "LOAD_BALANCER_NOT_READY",
+  "LOAD_BALANCER_SECURITY_NOT_ENABLED",
+  "LOAD_BALANCER_SECURITY_NOT_SUPPORTED",
+  "LOAD_BALANCER_WAF_APPLIANCE_TOO_SMALL",
+  "LOAD_BALANCER_GEO_TOO_LARGE",
+  "INVALID_WAF_MODE",
+  "INVALID_PARANOIA_LEVEL",
+  "INVALID_BODY_INSPECT_LIMIT",
+  "INVALID_RULE_ID",
+  "INVALID_RULE_IDS",
+  "TOO_MANY_RULE_IDS",
+  "TOO_MANY_EXCLUSIONS",
+  "INVALID_PATH_PREFIX",
+  "INVALID_RATE_LIMIT",
+  "INVALID_RATE_LIMIT_WINDOW",
+  "INVALID_RATE_LIMIT_KEY",
+  "INVALID_RATE_LIMIT_ACTION",
+  "TOO_MANY_RATE_LIMITS",
+  "INVALID_COUNTRY",
+  "TOO_MANY_COUNTRIES",
+  "GEO_BOTH_LISTS",
+  "GEO_NEEDS_WAF",
+  "INVALID_TRUSTED_PROXY_PRESET",
+  "INVALID_TRUSTED_PROXY_HEADER",
+  "INVALID_CIDR_PRESET",
+  "IP_PRESET_NOT_FOUND",
+  "INVALID_ACTION",
+  "INVALID_IP",
+  "INVALID_TIME",
+  "SECURITY_DATA_UNAVAILABLE",
+] as const;
+export type LoadBalancerErrorCode = (typeof LOAD_BALANCER_ERROR_CODES)[number];
+
+/**
+ * Database `code`s added with Managed Valkey: `ENGINE_FEATURE_UNSUPPORTED`
+ * (the engine has no such feature, e.g. logical databases or extensions on
+ * Valkey) and `INVALID_DATABASE_EVICTION_POLICY` (not one of the engine's
+ * `eviction_policies`).
+ */
+export const DATABASE_ENGINE_ERROR_CODES = ["ENGINE_FEATURE_UNSUPPORTED", "INVALID_DATABASE_EVICTION_POLICY"] as const;
+export type DatabaseEngineErrorCode = (typeof DATABASE_ENGINE_ERROR_CODES)[number];
+
+/** The problem `code`s of price estimates, the rate card and disk offering prices. */
+export const PRICING_ERROR_CODES = [
+  "UNSUPPORTED_CURRENCY",
+  "NOTHING_TO_PRICE",
+  "TOO_MANY_LINES",
+  "TOO_MANY_MACHINES",
+  "INVALID_MACHINE",
+  "INVALID_DATABASE",
+  "INVALID_LOAD_BALANCER",
+  "INVALID_CLUSTER",
+  "INVALID_QUANTITY",
+] as const;
+export type PricingErrorCode = (typeof PRICING_ERROR_CODES)[number];
+
 /** True when `err` is a PantechError, and, if `code` is given, carries that code. */
 export function isPantechError(
   err: unknown,
@@ -394,6 +566,12 @@ export function isPantechError(
     | MigrateErrorCode
     | BillingErrorCode
     | GoalErrorCode
+    | ImageErrorCode
+    | AppErrorCode
+    | TunnelErrorCode
+    | LoadBalancerErrorCode
+    | DatabaseEngineErrorCode
+    | PricingErrorCode
     | (string & {}),
 ): err is PantechError {
   return err instanceof PantechError && (code === undefined || err.code === code);
@@ -407,6 +585,7 @@ const STATUS_TEXT: Record<number, string> = {
   404: "Not found",
   405: "Method not allowed",
   409: "Conflict",
+  410: "Gone",
   412: "Precondition failed",
   413: "Request too large",
   415: "Unsupported media type",
@@ -496,6 +675,8 @@ export function errorFromResponse(
       return new NotFoundError(message, init);
     case status === 409:
       return new ConflictError(message, init);
+    case status === 410:
+      return new GoneError(message, init);
     case status === 412:
       return new PreconditionFailedError(message, init);
     case status === 422:

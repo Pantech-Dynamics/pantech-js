@@ -1,6 +1,6 @@
 import type { RequestOptions } from "../client.js";
 import type { DeployFunctionSettings } from "../models.gen.js";
-import { APIResource } from "../resource.js";
+import { APIResource, hideSecrets } from "../resource.js";
 import type { BodyOf as B, ItemOf as I, ListParams as L, ListAllParams as LA, ResponseOf as R } from "../types.js";
 import { path } from "../util.js";
 
@@ -177,9 +177,17 @@ export class FunctionKeys extends APIResource {
     return this._get(path`/functions/${functionId}/keys`, undefined, options);
   }
 
-  /** Creates a key. Its secret, `key`, is in this response only. */
-  create(functionId: string, body: B<"createFunctionKey">, options?: RequestOptions): Promise<R<"createFunctionKey">> {
-    return this._post(path`/functions/${functionId}/keys`, body, options);
+  /**
+   * Creates a key. Its secret, `key`, is in this response only. `key` is
+   * non-enumerable: `created.key` reads it, but console.log and
+   * JSON.stringify leave it out.
+   */
+  async create(
+    functionId: string,
+    body: B<"createFunctionKey">,
+    options?: RequestOptions,
+  ): Promise<R<"createFunctionKey">> {
+    return hideSecrets(await this._post<R<"createFunctionKey">>(path`/functions/${functionId}/keys`, body, options));
   }
 
   /** Revokes a key; callers using it are refused at once. */

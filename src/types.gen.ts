@@ -312,7 +312,7 @@ export interface paths {
      *
      *     A database with read replicas cannot be deleted (`DATABASE_HAS_REPLICAS`): promote or delete its replicas first. Deleting a replica leaves its primary running.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -1417,7 +1417,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -1436,7 +1436,7 @@ export interface paths {
     };
     /**
      * List disk offerings
-     * @description Volume types and their hourly prices. Use a `slug` as `disk_offering_slug` in *Create a volume*; for an offering with `custom_size: true`, also send `size_gb`.
+     * @description Volume types and their prices, from the live rate card: what the volume is billed at (storage, by the GB-hour). Use a `slug` as `disk_offering_slug` in *Create a volume*; for an offering with `custom_size: true`, also send `size_gb`, and the prices are per GB. Prices are in your organization's currency unless you send `currency`.
      *
      *     **Scope:** `read`.
      */
@@ -1458,7 +1458,7 @@ export interface paths {
     };
     /**
      * Price a volume
-     * @description The monthly price of one volume of this offering. `size_gb` is required for a custom-size offering and ignored otherwise. Use it to show a price before *Create a volume*.
+     * @description The price of one volume of this offering, from the live rate card: what it is billed at. `monthly_price_minor` is a 730-hour month, `hourly_price_minor` one hour rounded to the minor unit, and `price_per_gb_hour_micros` the exact price of a GB-hour. `size_gb` is required for a custom-size offering and ignored otherwise. Prices are in your organization's currency unless you send `currency`. Use it to show a price before *Create a volume*.
      *
      *     **Scope:** `read`.
      */
@@ -2105,9 +2105,11 @@ export interface paths {
      * Delete a firewall rule
      * @description Deletes one subnet firewall rule. Traffic it allowed is dropped once the operation succeeds, unless another rule allows it.
      *
+     *     A rule is listed, added and read under its subnet, but deleted by its own id: the path is `DELETE /public/v1/firewall-rules/{rule_id}`, with no subnet in it.
+     *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -2156,7 +2158,7 @@ export interface paths {
     put?: never;
     /**
      * Create a bucket
-     * @description Creates a bucket. It is usable once `state` is `active`, usually within seconds; follow `operation_id` or get the bucket. Objects are reached with any S3 tool at `endpoint` using path-style addressing (`<endpoint>/<bucket>/<key>`) and an access key.
+     * @description Creates a bucket. It is usable once `state` is `active`, usually within seconds; follow `operation_id` or get the bucket. Objects are reached with any S3 tool and an access key. Virtual-hosted addressing is recommended (`https://<bucket>.s3.af-abj.pantechdynamics.com/<key>`); path-style addressing (`<endpoint>/<bucket>/<key>`) is still supported. Access keys cannot create buckets: an S3 CreateBucket for a bucket the organization already holds answers `BucketAlreadyOwnedByYou`, which S3 tools treat as success.
      *
      *     Stored data is billed per GiB-month, measured hourly; an empty bucket costs nothing. Data sent out and requests are billed too; data in, deletes and abandoned multipart uploads are free. From January 2027, a month in which you store any data costs at least ₦1,000 (US$1) for object storage, before VAT ([monthly minimum](/storage/object-storage#monthly-minimum)).
      *
@@ -3561,7 +3563,7 @@ export interface paths {
     };
     /**
      * List images
-     * @description Operating systems you can install on an instance, and the zones each runs in. Use a `slug` as `image_slug` in *Create an instance* or *Rebuild an instance*.
+     * @description Operating systems you can install on an instance, and the zones each runs in. Use a `slug` as `image_slug` in *Create an instance* or *Rebuild an instance*. Where custom images are enabled, your organization's own images are listed too, with `visibility: private`; launch one with its `id` as `image_id`.
      *
      *     Encrypted images (`encrypted: true`) appear only for organizations they are enabled for; elsewhere their slug is refused as `IMAGE_NOT_FOUND`.
      *
@@ -3569,11 +3571,65 @@ export interface paths {
      */
     get: operations["listImages"];
     put?: never;
-    post?: never;
+    /**
+     * Create a custom image
+     * @description Makes a private image from one of your servers, so new instances can be launched from it with `image_id` in *Create an instance* or *Rebuild an instance*. The source is either a **stopped** instance (its main disk) or a snapshot of an instance's main disk. The image is made in the source's region and launches instances there only. It is billed per GiB-month of its stored size at the snapshot rate, from when it is available until it is deleted. Your organization can hold up to 25 images.
+     *
+     *     Encrypted servers, Windows servers and copied servers cannot be imaged. Before imaging, remove secrets and machine-specific files from the server (see the custom images guide). A server launched from an image gets a fresh Pantech agent identity on its first boot.
+     *
+     *     An instance cannot be started while an image is being made from it.
+     *
+     *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
+     *
+     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice. The operation's `resource_id` is the new image's id; follow its `status` with *Get an image* (`creating`, then `available` or `failed`).
+     *
+     *     Available only to organizations that custom images are enabled for.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createImage"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/public/v1/images/{image_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get an image
+     * @description One image: a custom image of your organization (`cimg_…`), or a catalogue image (`img_…`) as `GET /public/v1/images` lists it.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getImage"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete a custom image
+     * @description Deletes a custom image. Instances launched from it keep running and keep their disks. Billing for the image stops at once. An image still being created cannot be deleted until it is available or has failed.
+     *
+     *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
+     *
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
+     *
+     *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
+     */
+    delete: operations["deleteImage"];
+    options?: never;
+    head?: never;
+    /**
+     * Update a custom image
+     * @description Renames a custom image or changes its description. Send only the fields to change.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateImage"];
     trace?: never;
   };
   "/public/v1/instance-orders": {
@@ -3614,6 +3670,152 @@ export interface paths {
     get: operations["getInstanceOrder"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/apps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List one-click apps
+     * @description Open-source applications Pantech installs on a new instance in one request: send an app's `slug` as `app_slug` in *Create an instance*. The app is free; you pay for the instance. Each app lists the image it installs on, the smallest plan it runs on (`min_plan_slug` and `minimums`), the ports it opens and its licence.
+     *
+     *     `admin_mode` says how the app's first administrator is made: `preseeded` apps are installed with an administrator and a generated password you see once (*Show an app's admin password*); `first_visitor` apps make whoever opens them first the administrator, so their admin page answers only your address until you call *Open an app's admin page to everyone*.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listApps"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/apps/{slug}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a one-click app
+     * @description One app of the catalogue, as *List one-click apps* shows it.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getApp"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/app": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get an instance's app
+     * @description The one-click app an instance was created with: its address, administrator, whether the generated password can still be shown, the ports its firewall opens and, for a `first_visitor` app, whether its admin page is open to everyone yet. The password itself is never part of it.
+     *
+     *     The app installs at the instance's first boot and takes about `install_minutes`; until then its address may not answer. On the instance, `/etc/pantech/app.json` shows the install's state and `/var/log/pantech-app.log` its log.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getInstanceApp"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/app/credentials": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Show an app's admin password
+     * @description Returns the administrator password Pantech generated for a `preseeded` app, **once**: it is deleted as it is returned, and a second call is `410 APP_CREDENTIALS_ALREADY_SHOWN`. A password never shown is deleted after 7 days. Store it in your password manager and change it inside the app. Every call is recorded in your organization's activity.
+     *
+     *     The response is never cached and the call takes no `Idempotency-Key`: the password is not kept to replay. An AI app's key cannot call this (`APP_CREDENTIALS_NOT_FOR_AI_APPS`).
+     *
+     *     **Scope:** `write`. **Permission:** `instances:AppCredentials`.
+     */
+    post: operations["revealInstanceAppCredentials"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/app/open-admin": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Open an app's admin page to everyone
+     * @description For a `first_visitor` app (it makes whoever opens it first its administrator), its admin page answers only the address you created it from (`admin_access_cidr`). Once you have made your own account in it, call this to open the page to everyone: Pantech changes the instance's own firewall. SSH stays limited to your address.
+     *
+     *     In a VPC subnet Pantech changes no subnet rule, because a subnet rule applies to every server in the subnet. The call records that the admin page is open, so `required_subnet_rules` now lists the admin port from `0.0.0.0/0`; add that rule yourself or with `POST /public/v1/instances/{instance_id}/app/subnet-rules`.
+     *
+     *     Refused with `APP_FIREWALL_NOT_MANAGED` when the instance uses a firewall you chose: open the port there yourself.
+     *
+     *     **Scope:** `write`. **Permission:** `instances:Update`.
+     */
+    post: operations["openInstanceAppAdmin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/app/subnet-rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add the subnet rules an app needs
+     * @description For an app instance in a VPC subnet. Pantech never changes a subnet's firewall rules by itself: a subnet rule admits traffic to **every server in the subnet**, not only this one. `GET /public/v1/instances/{instance_id}/app` lists the rules the app needs in `required_subnet_rules`, each with `present` (the subnet already admits it) and a suggested free `number`, and `subnet_access` says whether they are all in place.
+     *
+     *     This call adds the missing rules, as `allow` ingress rules at the suggested numbers, only when you send `{"acknowledge_subnet_wide": true}` to confirm you understand the effect on the other servers in the subnet. Rules the subnet already admits are left alone, so calling it again adds nothing. A deny rule of yours with a lower number still takes precedence; Pantech never changes your own rules. The rules it adds are listed in `added_subnet_rule_ids` and removed when the instance is deleted.
+     *
+     *     If you would rather keep other servers closed, put the app in a subnet of its own, or add narrower rules yourself with `POST /public/v1/subnets/{subnet_id}/firewall-rules`.
+     *
+     *     **Scope:** `write`. **Permission:** `instances:Update` on the instance and `networks:Create`.
+     */
+    post: operations["addInstanceAppSubnetRules"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3676,9 +3878,11 @@ export interface paths {
      * Delete an instance
      * @description Deletes the instance and its root disk; this cannot be undone. Attached volumes are detached and kept, not deleted. Release its public IP and delete port forwarding rules that point at it first.
      *
+     *     A one-click app instance is the exception for the address Pantech attached for it in a VPC (`app_settings.public_ip`): the call releases that address first and returns its operation, with `resource_id` the instance, and the instance is deleted automatically about a minute later. Everything else Pantech created for the app (its own firewall and any subnet rules added with `POST /public/v1/instances/{instance_id}/app/subnet-rules`) is removed once the instance is gone. Resources of your own are never removed.
+     *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -4046,7 +4250,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`. A detach that cannot complete fails with `INSTANCE_PRIVATE_NETWORK_DETACH_FAILED`; retry later.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -4230,7 +4434,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Closing access never needs `delete`, even for an AI app.
      */
@@ -4444,7 +4648,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -4556,6 +4760,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/ip-presets/{preset}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a managed address range list
+     * @description The address ranges a managed preset stands for, as Pantech keeps them. `cloudflare` is Cloudflare's published IPv4 ranges, refreshed automatically: use it as a load balancer's trusted proxy preset or `cidr_presets` entry, or as a security group rule's `source_preset`, and the platform keeps every load balancer and security group using it up to date when Cloudflare's ranges change.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getIpPreset"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/load-balancers": {
     parameters: {
       query?: never;
@@ -4575,7 +4801,7 @@ export interface paths {
      * Create a load balancer
      * @description Spreads one TCP port of a `load_balancer` public IP across instances in one subnet of that IP's private network (VPC). The public IP must be active and have `purpose` `load_balancer`; one public IP can carry several load balancers, one per public port. `private_port` defaults to `public_port`, and `algorithm` to `roundrobin`. `cidr_list` limits which source addresses may connect (default: anywhere). The subnet's firewall rules must allow the port.
      *
-     *     **HTTPS.** An `appliance` load balancer can end TLS itself: send `protocol` `https` with the `certificate_id` of an issued certificate from `/public/v1/certificates` (requested or imported). The load balancer serves that certificate with HTTP/2 and HTTP/1.1, speaks plain HTTP to your instances on `private_port` (default `80`), and adds `X-Forwarded-For`, `X-Forwarded-Proto: https` and `X-Forwarded-Port`. `tls_policy` is `modern` (TLS 1.2 and 1.3, forward-secret AEAD ciphers only; the default) or `tls13` (TLS 1.3 only). `redirect_http: true` also answers port 80 with a `301` to HTTPS. When the certificate renews, or you reimport it, the load balancer starts serving the new one within minutes, without dropping connections. While a load balancer uses a certificate, the certificate cannot be deleted or revoked. A `vpc_native` load balancer passes TLS through as `tcp` only.
+     *     **HTTPS.** An `appliance` load balancer can end TLS itself: send `protocol` `https` with the `certificate_id` of an issued certificate from `/public/v1/certificates` (requested or imported). The load balancer serves that certificate with HTTP/2 and HTTP/1.1, speaks plain HTTP to your instances on `private_port` (default `80`), and sets `X-Forwarded-For` to the client's address, with `X-Forwarded-Proto: https` and `X-Forwarded-Port`. Any `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header the client sent is removed first, so `X-Forwarded-For` holds exactly one address, the one the load balancer accepted the connection from. `tls_policy` is `modern` (TLS 1.2 and 1.3, forward-secret AEAD ciphers only; the default) or `tls13` (TLS 1.3 only). `redirect_http: true` also answers port 80 with a `301` to HTTPS. When the certificate renews, or you reimport it, the load balancer starts serving the new one within minutes, without dropping connections. While a load balancer uses a certificate, the certificate cannot be deleted or revoked. A `vpc_native` load balancer passes TLS through as `tcp` only.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
@@ -4612,7 +4838,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -4632,6 +4858,60 @@ export interface paths {
     patch: operations["updateLoadBalancer"];
     trace?: never;
   };
+  "/public/v1/load-balancers/{load_balancer_id}/security": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set a load balancer's security
+     * @description Replaces an `https` appliance load balancer's security settings with the ones sent: a web application firewall (WAF), rate limits, IP allow and deny lists, country rules, trusted proxies (such as Cloudflare) and managed source ranges. Send the whole configuration; anything left out is switched off. The load balancer reloads without dropping connections.
+     *
+     *     Order on every request: the source allow-list (`cidr_list` plus `cidr_presets`) on the connection's own address; the visitor's address from a trusted proxy's header; then the deny list, country rules and rate limits on the visitor's address (the allow list exempts addresses from country rules and rate limits); then the WAF. A refused request gets a small JSON body with a `reason` (`ip_denied`, `country_blocked`, `rate_limited`, `waf_blocked`, `waf_unavailable`) and a `request_id` you can find in the WAF events.
+     *
+     *     - **WAF** (`waf.mode` `detect` or `block`) is a paid add-on, billed per load balancer per hour while it is on (see the rate card). It needs a load balancer built for WAF, with at least 2 vCPUs: create one with WAF on. Start with `detect`, read the WAF events, add `exclusions` for false positives, then switch to `block`. If the WAF engine stops answering, requests pass uninspected and we are alerted (`fail_closed: false`, the default); with `fail_closed: true` they are answered `503`.
+     *     - **Country rules** are part of the WAF add-on.
+     *     - **Rate limits, IP lists, trusted proxies and `cidr_presets`** are free.
+     *
+     *     Returns `202 Accepted` with an `operation_id`. Settings that change nothing return an empty `operation_id`. Needs the `load_balancers:UpdateSecurity` permission. Available once load balancer security is enabled for your organization.
+     *
+     *     **Scope:** `write`.
+     */
+    put: operations["setLoadBalancerSecurity"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/load-balancers/{load_balancer_id}/waf-events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a load balancer's WAF events
+     * @description The rules the WAF matched on this load balancer's requests, newest first, kept for 7 days (at most 20,000 a load balancer a day; past that, events are counted, not kept). Each event is one rule match: its `rule_id` and `message`, the request's path and query (`uri`, up to 512 characters), the visitor's address as the load balancer resolved it (behind a trusted proxy, the visitor's own), `blocked` or `detected`, and the `request_id` a blocked visitor was shown. Events arrive within about a minute.
+     *
+     *     Events hold your visitors' addresses and request URLs, so they need the `load_balancers:ReadWafEvents` permission, and a key with the `write` scope.
+     *
+     *     **Scope:** `write`.
+     */
+    get: operations["listLoadBalancerWafEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/port-forwarding-rules/{rule_id}": {
     parameters: {
       query?: never;
@@ -4648,7 +4928,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -4669,13 +4949,41 @@ export interface paths {
     put?: never;
     /**
      * Estimate a monthly bill
-     * @description Prices a whole configuration before you build it: machines by plan and running hours, extra storage, VPC networks and snapshot storage. Nothing is created and nothing is charged, so no `Idempotency-Key` is needed.
+     * @description Prices a whole configuration before you build it: machines by plan and running hours, extra storage, VPC networks, snapshot storage, object storage, managed databases, load balancers, public IPs, DNS zones, Kubernetes clusters and functions. Every price is the live rate card, the same one your bill uses. Nothing is created and nothing is charged, so no `Idempotency-Key` is needed.
      *
-     *     `pricing_complete` is false when any line could not be priced; that line has `priced: false` and an `unpriced_reason`.
+     *     `priced_subtotal_minor` is always the sum of every line that could be priced. `pricing_complete` is false when any line could not be; that line has `priced: false` and an `unpriced_reason`, and `unpriced_lines` lists each one by its place in the request (`machines[1]`, `object_storage.egress_gb`), so a partial subtotal is never mistaken for the whole cost.
+     *
+     *     Prices exclude VAT. Send `include_vat: true` for `vat` (7.5% of the priced subtotal, the rate your invoices use) and `total_minor`; both are null otherwise.
+     *
+     *     Domains are priced per extension: use the domain search instead. Measured extras that depend on use (database backups beyond the free allowance, provisioned IOPS, exports, rotating IP surcharges) are listed in `GET /public/v1/pricing/rate-card`.
      *
      *     **Scope:** `read`.
      */
     post: operations["estimatePricing"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/pricing/rate-card": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the price list
+     * @description Every price Pantech charges, from the live rate card, in both `NGN` and `USD`: each meter's unit price and its price for a reference quantity (a GB-month, a GiB sent out, 1,000 requests), every plan as a server, as a server without a public address (in a VPC, and what a managed database of that plan costs with its plan-sized disk) and as a Kubernetes node, and the appliance load balancer. Prices exclude VAT (`vat_rate_basis_points`, 750 is 7.5%).
+     *
+     *     `reference_amount_micros` is exact, in millionths of a minor unit, for prices smaller than a kobo or cent; `reference_amount_minor` is the same rounded to whole minor units. A meter with no price in a currency (not charged yet) has `priced: false` and null amounts, never zero.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getRateCard"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4758,7 +5066,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -4968,7 +5276,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -5448,7 +5756,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -5552,7 +5860,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -5692,7 +6000,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -5882,7 +6190,7 @@ export interface paths {
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
-     *     Send an `Idempotency-Key`. A retry with the same key returns the original operation instead of making the change twice.
+     *     An `Idempotency-Key` is optional. Send one to have a retry with the same key return the original operation instead of making the change twice; without one, a repeat answers from the resource's state.
      *
      *     **Scope:** `write`. Destructive: an AI app's key also needs `delete`.
      */
@@ -7473,7 +7781,7 @@ export interface paths {
      * Delete a team
      * @description Removes the team, its memberships and its policy attachments. Only owners may delete a team that contains an admin. Owners and admins. A key with a key policy cannot change IAM.
      *
-     *     **Idempotency:** requires an `Idempotency-Key`.
+     *     **Idempotency:** a retry with the same `Idempotency-Key` answers the original result; on this DELETE the key is optional.
      *
      *     **Destructive:** an AI app's key also needs the `delete` scope.
      *
@@ -7537,7 +7845,7 @@ export interface paths {
      * Remove a member from a team
      * @description Admins may remove members only.
      *
-     *     **Idempotency:** requires an `Idempotency-Key`.
+     *     **Idempotency:** a retry with the same `Idempotency-Key` answers the original result; on this DELETE the key is optional.
      *
      *     **Scope:** `write`.
      */
@@ -7671,7 +7979,7 @@ export interface paths {
      * Delete a policy
      * @description Deletes the policy and detaches it everywhere. Pantech's policies cannot be deleted. Only owners may delete a policy that applies to an admin. Owners and admins. A key with a key policy cannot change IAM.
      *
-     *     **Idempotency:** requires an `Idempotency-Key`.
+     *     **Idempotency:** a retry with the same `Idempotency-Key` answers the original result; on this DELETE the key is optional.
      *
      *     **Destructive:** an AI app's key also needs the `delete` scope.
      *
@@ -7727,7 +8035,7 @@ export interface paths {
      * Detach a policy
      * @description Only owners may detach from an admin or a team containing an admin. Owners and admins. A key with a key policy cannot change IAM.
      *
-     *     **Idempotency:** requires an `Idempotency-Key`.
+     *     **Idempotency:** a retry with the same `Idempotency-Key` answers the original result; on this DELETE the key is optional.
      *
      *     **Scope:** `write`.
      */
@@ -8289,10 +8597,424 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/tunnels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List tunnels
+     * @description Your organization's tunnels, newest first, each with its public URL, whether a client is connected, and this month's traffic. Pantech Tunnel gives a service on your own machine a public HTTPS address at `<name>.pfargotunnel.com`.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listTunnels"];
+    put?: never;
+    /**
+     * Reserve a tunnel
+     * @description Reserves a tunnel name, `<name>.pfargotunnel.com`, unique across Pantech. Left out, `name` is random. Returns `201` with the tunnel; run `pantech-tunnel http <port> --name <name>` on your machine to serve it.
+     *
+     *     Names are 3 to 40 lowercase letters, digits and dashes, start with a letter and do not end with a dash. Names that are reserved or contain a word used for impersonation or phishing are refused. A deleted name stays reserved to its organization for 7 days.
+     *
+     *     The first tunnel is free; another needs billing set up and is billed per hour while it exists.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` and body returns the tunnel the first attempt reserved.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createTunnel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/tunnels/{tunnel_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a tunnel
+     * @description One tunnel: its status (`online`, `offline` or `taken_down`), the clients connected to each edge, when it was last seen and this month's traffic.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getTunnel"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete a tunnel
+     * @description Deletes a tunnel and its custom domains. Connected clients are disconnected within 15 seconds. The name stays reserved to your organization for 7 days. Allowed while tunnels are switched off and while the account is past due.
+     *
+     *     **Scope:** `delete`.
+     */
+    delete: operations["deleteTunnel"];
+    options?: never;
+    head?: never;
+    /**
+     * Change a tunnel
+     * @description Changes a tunnel's description.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateTunnel"];
+    trace?: never;
+  };
+  "/public/v1/tunnels/{tunnel_id}/domains": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a tunnel's custom domains
+     * @description The tunnel's custom domains, each with the two DNS records it needs and whether the edges serve it.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listTunnelDomains"];
+    put?: never;
+    /**
+     * Add a custom domain
+     * @description Puts your own host name, such as `app.example.com`, on a tunnel. It is served once both records are found and a certificate is attached:
+     *
+     *     - `CNAME <hostname> -> edge.pfargotunnel.com` (DNS only, not proxied by a CDN);
+     *     - `TXT _pantech-tunnel.<hostname>` with the value given in `records`.
+     *
+     *     Request a certificate for the name in Certificate Manager and pass its id as `certificate_id`, here or later. At most 5 per tunnel.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["addTunnelDomain"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/tunnels/{tunnel_id}/domains/{tunnel_domain_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove a custom domain
+     * @description Takes the host name off the tunnel; the edges stop serving it within 15 seconds. Its certificate is released.
+     *
+     *     **Scope:** `delete`.
+     */
+    delete: operations["removeTunnelDomain"];
+    options?: never;
+    head?: never;
+    /**
+     * Attach or detach a certificate
+     * @description Sets the custom domain's certificate; `null` detaches it, and the domain stops being served. A certificate in use cannot be deleted or revoked in Certificate Manager.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateTunnelDomain"];
+    trace?: never;
+  };
+  "/public/v1/tunnels/{tunnel_id}/domains/{tunnel_domain_id}/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check a custom domain's records now
+     * @description Looks the two records up through public resolvers now, instead of waiting for the next check (every 5 minutes, for up to 72 hours).
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["verifyTunnelDomain"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/tunnel-credentials": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List tunnel credentials
+     * @description The credentials `pantech-tunnel` logs in with. Never a secret.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listTunnelCredentials"];
+    put?: never;
+    /**
+     * Create a tunnel credential
+     * @description Creates a credential that reaches every tunnel of the organization and nothing else. With `enrollment: true` the answer carries a one-time login code (`pantech-tunnel login --code …`, valid 15 minutes) instead of the secret; otherwise `secret` (`ptc_…`). Either is shown only in this answer, which is never cached. `login_command` never contains the secret: keep it in a secret store and pass it on standard input.
+     *
+     *     **Idempotency:** a retry with the same `Idempotency-Key` is refused with `TUNNEL_CREDENTIAL_REPLAYED`, never answered with the secret again: list your credentials and revoke one that was never received.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createTunnelCredential"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/tunnel-credentials/{tunnel_credential_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Revoke a tunnel credential
+     * @description Revokes a credential. Clients using it are disconnected within 15 seconds and cannot log in again.
+     *
+     *     **Scope:** `delete`.
+     */
+    delete: operations["revokeTunnelCredential"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/tunnel-summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Tunnel usage and setup
+     * @description This month's use of the free tier (1 tunnel and 10 GB of data, in plus out), the limits, the prices in your currency, the edges and where to download the client.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getTunnelSummary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    TunnelConnection: {
+      /** @description The edge the client is connected to. */
+      edge: string;
+      client_version: string | null;
+      os: string | null;
+      arch: string | null;
+      /** @description The client's public IP address. */
+      client_address: string | null;
+      /** Format: date-time */
+      connected_at: string;
+    };
+    TunnelTraffic: {
+      /** Format: int64 */
+      bytes_in: number;
+      /** Format: int64 */
+      bytes_out: number;
+      /** Format: int64 */
+      requests: number;
+    };
+    TunnelDomainSummary: {
+      id: string;
+      hostname: string;
+      /** @description `pending_verification`, `verified` or `failed`. */
+      status: string;
+      /** @description Verified with a certificate attached: the edges serve it. */
+      serving: boolean;
+    };
+    Tunnel: {
+      /** @description `tun_…` */
+      id: string;
+      name: string;
+      /** @example myapp.pfargotunnel.com */
+      hostname: string;
+      /** @example https://myapp.pfargotunnel.com */
+      url: string;
+      description: string;
+      /** @description `online` (a client is connected), `offline` or `taken_down`. */
+      status: string;
+      /** @description Why Pantech took the tunnel down. */
+      takedown_reason: string | null;
+      connections: components["schemas"]["TunnelConnection"][];
+      /** Format: date-time */
+      last_seen_at: string | null;
+      traffic_this_month: components["schemas"]["TunnelTraffic"];
+      custom_domains: components["schemas"]["TunnelDomainSummary"][];
+      /** @example pantech-tunnel http 3000 --name myapp */
+      run_command: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    TunnelList: {
+      data: components["schemas"]["Tunnel"][];
+      next_cursor: string | null;
+    };
+    CreateTunnelRequest: {
+      /** @description Left out: a random name. */
+      name?: string;
+      description?: string;
+    };
+    UpdateTunnelRequest: {
+      description: string;
+    };
+    TunnelDNSRecord: {
+      /** @enum {string} */
+      type: "CNAME" | "TXT";
+      name: string;
+      value: string;
+      found: boolean;
+    };
+    TunnelCustomDomain: {
+      /** @description `tud_…` */
+      id: string;
+      tunnel_id: string;
+      hostname: string;
+      /** @description `pending_verification`, `verified` or `failed`. */
+      status: string;
+      serving: boolean;
+      records: components["schemas"]["TunnelDNSRecord"][];
+      certificate_id: string | null;
+      /** Format: date-time */
+      verified_at: string | null;
+      /** Format: date-time */
+      verification_deadline_at: string | null;
+      /** Format: date-time */
+      created_at: string;
+    };
+    TunnelCustomDomainList: {
+      data: components["schemas"]["TunnelCustomDomain"][];
+      next_cursor: string | null;
+    };
+    AddTunnelDomainRequest: {
+      /** @example app.example.com */
+      hostname: string;
+      /** @description An issued certificate covering the host name, `cert_…`. */
+      certificate_id?: string;
+    };
+    UpdateTunnelDomainRequest: {
+      certificate_id: string | null;
+    };
+    TunnelCredential: {
+      /** @description `tuc_…` */
+      id: string;
+      name: string;
+      /** @description `pending_enrollment`, `active` or `revoked`. */
+      status: string;
+      /** Format: date-time */
+      enrollment_expires_at: string | null;
+      /** Format: date-time */
+      last_used_at: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      revoked_at: string | null;
+    };
+    TunnelCredentialList: {
+      data: components["schemas"]["TunnelCredential"][];
+      next_cursor: string | null;
+    };
+    CreateTunnelCredentialRequest: {
+      name: string;
+      /** @description A one-time login code instead of the secret. */
+      enrollment?: boolean;
+    };
+    CreatedTunnelCredential: {
+      id: string;
+      name: string;
+      status: string;
+      /** Format: date-time */
+      enrollment_expires_at: string | null;
+      /** Format: date-time */
+      last_used_at: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      revoked_at: string | null;
+      /** @description `ptc_…`, shown only here. */
+      secret: string | null;
+      /** @description `XXXXX-XXXXX`, shown only here, valid 15 minutes. */
+      enrollment_code: string | null;
+      /**
+       * @description A command that logs this machine in. For an enrollment it carries the one-time code. For a secret it never carries the secret: it reads it from the `PANTECH_TUNNEL_CREDENTIAL` environment variable and pipes it to `pantech-tunnel login --credential -`, so the secret stays out of shell history and the process list. Set the variable from your secret store first.
+       * @example printf '%s' "$PANTECH_TUNNEL_CREDENTIAL" | pantech-tunnel login --credential -
+       * @example pantech-tunnel login --code 7KQ2M-XW4PA
+       */
+      login_command: string;
+    };
+    TunnelEdge: {
+      id: string;
+      /** @example edge-1.pfargotunnel.com:7000 */
+      address: string;
+    };
+    TunnelSummary: {
+      domain: string;
+      edges: components["schemas"]["TunnelEdge"][];
+      client_download_url: string | null;
+      /** Format: date-time */
+      period_start: string;
+      /** Format: date-time */
+      period_end: string;
+      tunnels: number;
+      free_tunnels: number;
+      billable_tunnels: number;
+      max_tunnels: number;
+      /** Format: int64 */
+      data_bytes: number;
+      /** Format: int64 */
+      free_data_bytes: number;
+      /** Format: int64 */
+      billable_data_bytes: number;
+      /** @description Billing is not set up: tunnels stop at the free data. */
+      data_capped: boolean;
+      /** @description Browsers see a warning page before a tunnel's site. */
+      interstitial: boolean;
+      /** @description The current prices in the organization's currency; null while tunnels are not priced. */
+      prices: {
+        /** @enum {string} */
+        currency: "NGN" | "USD";
+        /**
+         * Format: int64
+         * @description One tunnel beyond the free one for a month, in minor units.
+         */
+        extra_tunnel_monthly_minor: number;
+        /**
+         * Format: int64
+         * @description One GB (1,024 MiB) beyond the free 10 GB, in millionths of the minor unit.
+         */
+        data_per_gb_micros: number;
+      } | null;
+    };
     StartServerCopyRequest: {
       /** @description The planned server's item key. */
       item_key: string;
@@ -8979,10 +9701,32 @@ export interface components {
        */
       plan_slug: string;
       /**
-       * @description The operating system, from `GET /public/v1/images`. It must run in the instance's zone.
+       * @description The operating system, from `GET /public/v1/images`. It must run in the instance's zone. Required unless `image_id` is sent.
        * @example ubuntu-24-04
        */
-      image_slug: string;
+      image_slug?: string;
+      /**
+       * @description Instead of `image_slug`: an image's `id` from `GET /public/v1/images`. A custom image (`cimg_…`) launches in the region it was made in (`IMAGE_NOT_IN_REGION` otherwise), needs a plan whose disk is at least its `min_disk_gb` (`PLAN_TOO_SMALL_FOR_IMAGE`), and keeps the minimums and agent support of the image it was made from. Send `image_slug` or `image_id`, not both (`IMAGE_REFERENCE_CONFLICT`).
+       * @example cimg_06gk3x9tq7m2v8r4y1c5d0zp8w
+       */
+      image_id?: string;
+      /**
+       * @description Optional cloud-init user data, run on the instance's first boot. Send the **text itself** (not base64): at most 10 KiB (10,240 bytes) of UTF-8 starting with `#cloud-config` (a YAML mapping), `#!` (a script), `#cloud-boothook`, `## template: jinja`, or `Content-Type: multipart/mixed` (parts of those kinds). It runs after Pantech's own first-boot setup is in place and never replaces it: lists such as `packages`, `runcmd`, `write_files` and `users` are added to, and a setting Pantech also sets (such as the hostname) keeps Pantech's value.
+       *
+       *     It may hold secrets: it is kept encrypted only until the instance is set up, never logged and never returned (instances show only `user_data_present`). Refused for Windows images (`USER_DATA_NOT_SUPPORTED_FOR_IMAGE`); too large is `USER_DATA_TOO_LARGE`; an unknown kind (base64, gzip, `#include`) is `USER_DATA_UNRECOGNISED`; YAML that does not parse is `USER_DATA_INVALID`.
+       * @example #cloud-config
+       *     packages:
+       *       - nginx
+       *     runcmd:
+       *       - systemctl enable --now nginx
+       */
+      user_data?: string;
+      /**
+       * @description Optional: install a one-click app from `GET /public/v1/apps` at first boot. The app's own image is used when `image_slug` is left out (another image, `image_id` or `encrypted: true` is `APP_IMAGE_MISMATCH`); a plan below its minimums is `APP_PLAN_TOO_SMALL`; `user_data` cannot be sent with it (`APP_USER_DATA_CONFLICT`). Outside a VPC, when no `security_group_id` is sent, the instance gets a firewall of its own that opens the app's ports (SSH only from your address). Follow with *Get an instance's app*. Refused with `APPS_NOT_ENABLED` where apps are not enabled.
+       * @example wordpress
+       */
+      app_slug?: string;
+      app_settings?: components["schemas"]["AppSettings"];
       /**
        * @description Optional. `true` creates the encrypted version of `image_slug`: the disk is encrypted on first boot with a key held by Pantech's key servers, and the instance needs outbound access to them at every boot (the platform keeps that open). Refused with `ENCRYPTION_NOT_SUPPORTED` when the image has no encrypted version available to your organization. `false` or omitted creates the image as named. Naming an encrypted image's own slug already creates an encrypted instance; sending `false` with that slug is refused as `ENCRYPTION_CONFLICT`.
        * @example true
@@ -9145,6 +9889,8 @@ export interface components {
        *     ]
        */
       instance_ids?: string[];
+      /** @description Security settings (`https` appliance load balancers only). With WAF on (`detect` or `block`), the load balancer is built for WAF on a 2 vCPU appliance; see `PUT /public/v1/load-balancers/{load_balancer_id}/security`. Needs `load_balancers:UpdateSecurity` as well as `load_balancers:Create`. */
+      security?: components["schemas"]["LoadBalancerSecurity"];
     };
     /** @description A new function, and the operation that recorded it (already `succeeded`). */
     CreatedFunction: components["schemas"]["Function"] & {
@@ -9167,7 +9913,7 @@ export interface components {
     /** @description A deploy of one inline file, or of new settings for the serving code (`reuse_code`). */
     DeployFunctionRequest: {
       /**
-       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.27 (and Go 1.25, deprecated: it still builds and runs; move to `go1.27`), Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
       runtime:
@@ -9178,6 +9924,7 @@ export interface components {
         | "python3.14"
         | "bun1.3"
         | "go1.25"
+        | "go1.27"
         | "ruby3.3"
         | "php8.4";
       /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
@@ -9203,7 +9950,7 @@ export interface components {
     };
     DeployFunctionSettings: {
       /**
-       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.27 (and Go 1.25, deprecated: it still builds and runs; move to `go1.27`), Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
       runtime:
@@ -9214,6 +9961,7 @@ export interface components {
         | "python3.14"
         | "bun1.3"
         | "go1.25"
+        | "go1.27"
         | "ruby3.3"
         | "php8.4";
       /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
@@ -9304,7 +10052,7 @@ export interface components {
        */
       region: string;
       /**
-       * @description The S3 endpoint to send requests to, path-style: `<endpoint>/<name>/<key>`.
+       * @description The S3 endpoint to send requests to. Virtual-hosted addressing is recommended: `https://<name>.<endpoint host>/<key>`, for example `https://<name>.s3.af-abj.pantechdynamics.com/<key>`. Path-style addressing, `<endpoint>/<name>/<key>`, is still supported.
        * @example https://s3.af-abj.pantechdynamics.com
        */
       endpoint: string;
@@ -9703,7 +10451,7 @@ export interface components {
       /** @description 1 for the first deploy, then 2, 3, … */
       number: number;
       /**
-       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.27 (and Go 1.25, deprecated: it still builds and runs; move to `go1.27`), Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
       runtime:
@@ -9714,6 +10462,7 @@ export interface components {
         | "python3.14"
         | "bun1.3"
         | "go1.25"
+        | "go1.27"
         | "ruby3.3"
         | "php8.4";
       /** @description What is called on each request. */
@@ -9745,6 +10494,8 @@ export interface components {
        * @description When its build finished; null while building.
        */
       finished_at: string | null;
+      /** @description Set when the version's runtime is deprecated: deploys to it keep working, and this says which runtime to move to. Null otherwise. */
+      runtime_notice: string | null;
     };
     /** @description One call of a function, without its lines. */
     FunctionInvocationSummary: {
@@ -9968,7 +10719,7 @@ export interface components {
       /** @enum {string} */
       kind: "vpc_native" | "appliance";
       public_ip_id: string;
-      /** @description The address clients connect to; null until it is known. */
+      /** @description The address clients connect to; null until it is known. An `appliance` load balancer also connects to its targets from this address, both for traffic and for its health checks (a TCP connection to each target's port every 3 seconds): a target's security group must allow this address on the target port. */
       public_ip_address: string | null;
       network_id: string | null;
       subnet_id: string;
@@ -10008,6 +10759,141 @@ export interface components {
       redirect_http: boolean;
       /** @description The SHA-256 of the certificate the load balancer serves right now (its leaf, lower-case hex), to compare with the certificate's `fingerprint_sha256` after a renewal; null until it first serves one. */
       certificate_fingerprint_sha256: string | null;
+      security: components["schemas"]["LoadBalancerSecurity"];
+      /** @description The appliance VM; null for a `vpc_native` load balancer. */
+      appliance: {
+        vcpu: number;
+        memory_mb: number;
+        /** @description Whether it can run the WAF: built for WAF, with at least 2 vCPUs. */
+        waf_capable: boolean;
+      } | null;
+      waf_status: components["schemas"]["LoadBalancerWafStatus"];
+    };
+    /** @description A load balancer's security settings (`https` appliance load balancers only). In a response every field is present; in a request anything left out is off. */
+    LoadBalancerSecurity: {
+      waf?: components["schemas"]["LoadBalancerWaf"];
+      /** @description At most 10. Each limits requests from one visitor address (or address and path) over a sliding window. */
+      rate_limits?: components["schemas"]["LoadBalancerRateLimit"][];
+      /** @description IPv4 addresses or blocks (at most 500) that country rules and rate limits never refuse. They still go through the WAF. */
+      ip_allow?: string[];
+      /** @description IPv4 addresses or blocks (at most 500) always refused (`403`, reason `ip_denied`). */
+      ip_deny?: string[];
+      geo?: components["schemas"]["LoadBalancerGeoRules"];
+      trusted_proxies?: components["schemas"]["LoadBalancerTrustedProxies"];
+      /** @description Managed ranges added to `cidr_list` (the connection allow-list) and the appliance's firewall, kept current by the platform: `cloudflare` lets only Cloudflare connect. */
+      cidr_presets?: "cloudflare"[];
+    };
+    /** @description The web application firewall: the OWASP Core Rule Set, inspected on the load balancer. */
+    LoadBalancerWaf: {
+      /**
+       * @description `off`, `detect` (match and record, never refuse) or `block` (refuse a request the rules flag, `403` reason `waf_blocked`). The WAF add-on is billed while this is not `off`.
+       * @enum {string}
+       */
+      mode?: "off" | "detect" | "block";
+      /** @description The Core Rule Set paranoia level, 1 (default) to 4. Higher levels catch more and flag more ordinary traffic; try a level in `detect` first. */
+      paranoia?: number;
+      /** @description In `block` mode, answer `503` when the WAF engine does not answer. The default, false, lets requests through uninspected and alerts us. */
+      fail_closed?: boolean;
+      /** @description How much of a request body is inspected, 1 to 64 KiB (default 16). A larger body has its headers and URL inspected. Binary and media bodies are never parsed. */
+      body_inspect_limit_kb?: number;
+      /** @description Core Rule Set rules switched off everywhere (at most 100), such as `942190`. */
+      disabled_rule_ids?: number[];
+      /** @description Rules switched off for paths starting with a prefix (at most 50): the fix for a false positive on one part of your site. */
+      exclusions?: components["schemas"]["LoadBalancerWafExclusion"][];
+    };
+    LoadBalancerWafExclusion: {
+      /**
+       * @description Starts with `/`; at most 128 characters of letters, digits and `-._~/%:@!$&()*+,;=`.
+       * @example /api/search
+       */
+      path_prefix: string;
+      rule_ids: number[];
+    };
+    LoadBalancerRateLimit: {
+      /**
+       * @description Only requests whose path starts with this; null or left out is every path.
+       * @example /login
+       */
+      path_prefix?: string | null;
+      /** @description Requests allowed per window, 1 to 100000. */
+      requests: number;
+      /** @description The window, 1 to 3600 seconds. */
+      window_seconds: number;
+      /**
+       * @description `ip` (default): count per visitor address. `ip_path`: per address and path.
+       * @enum {string}
+       */
+      key?: "ip" | "ip_path";
+      /**
+       * @description `429` (default): answer `429` with `Retry-After`. `deny`: answer `403`.
+       * @enum {string}
+       */
+      action?: "429" | "deny";
+    };
+    /** @description Country rules, by the visitor's address (country data: IP to Country Lite by DB-IP, CC BY 4.0). Part of the WAF add-on. Set at most one list. */
+    LoadBalancerGeoRules: {
+      /** @description ISO 3166-1 alpha-2 codes (at most 60) refused (`403`, reason `country_blocked`). */
+      block_countries?: string[];
+      /** @description ISO 3166-1 alpha-2 codes (at most 60); every other country is refused. */
+      allow_countries?: string[];
+    };
+    /** @description Proxies in front of the load balancer whose header carries the visitor's address. The header is read only from these addresses; from anyone else it is removed. */
+    LoadBalancerTrustedProxies: {
+      /**
+       * @description `cloudflare` trusts Cloudflare's ranges (kept current, header `CF-Connecting-IP` by default); `none` (default) trusts only `cidrs`.
+       * @enum {string}
+       */
+      preset?: "none" | "cloudflare";
+      /** @description Your own proxies' IPv4 addresses or blocks (at most 20). */
+      cidrs?: string[];
+      /**
+       * @description The header the visitor's address is in. `X-Forwarded-For` uses its last value (the one your proxy appended).
+       * @enum {string|null}
+       */
+      header?: "CF-Connecting-IP" | "X-Forwarded-For" | "X-Real-IP" | "True-Client-IP" | null;
+    };
+    LoadBalancerWafStatus: {
+      /**
+       * @description `off`; `pending` until the WAF engine is first seen; `active`; or `degraded` while it does not answer (requests pass uninspected unless `fail_closed`).
+       * @enum {string}
+       */
+      state: "off" | "pending" | "active" | "degraded";
+      /** Format: date-time */
+      reported_at: string | null;
+      /** Format: date-time */
+      engine_down_since: string | null;
+    };
+    WafEvent: {
+      id: string;
+      /** Format: date-time */
+      occurred_at: string;
+      /** @example 942100 */
+      rule_id: number;
+      /** @example critical */
+      severity: string;
+      message: string;
+      /** @description The request's path and query, cut at 512 characters. */
+      uri: string;
+      client_ip: string | null;
+      /** @enum {string} */
+      action: "blocked" | "detected";
+      /** @description The id a blocked visitor was shown. */
+      request_id: string | null;
+    };
+    WafEventList: {
+      data: components["schemas"]["WafEvent"][];
+      next_cursor: string | null;
+    };
+    IpPreset: {
+      name: string;
+      cidrs: string[];
+      /**
+       * Format: date-time
+       * @description When the ranges last changed.
+       */
+      updated_at: string | null;
+      /** @description Where they are published. */
+      source: string;
     };
     LoadBalancerList: {
       data: components["schemas"]["LoadBalancer"][];
@@ -10558,10 +11444,10 @@ export interface components {
        */
       name: string;
       /**
-       * @description `postgresql`, `mysql` or `mariadb`; see `GET /public/v1/database-engines`.
+       * @description `postgresql`, `mysql`, `mariadb` or `valkey`; see `GET /public/v1/database-engines`. `valkey` is listed there, and accepted here, only for organizations that have Managed Valkey turned on.
        * @enum {string}
        */
-      engine: "postgresql" | "mysql" | "mariadb";
+      engine: "postgresql" | "mysql" | "mariadb" | "valkey";
       /**
        * @description A version line offered for `engine` in `zone_id`, from `GET /public/v1/database-engines`, e.g. `18` for PostgreSQL or `8.4` for MySQL.
        * @example 18
@@ -10679,6 +11565,11 @@ export interface components {
       iam_auth_enabled?: boolean;
       /** @description Stop the database after this many minutes with no connections: 15 to 10080, or 0 (the default) to leave it running. A stopped database is billed for storage only. It does not start by itself when an application connects: start it with `POST /public/v1/databases/{database_id}/start`. Checked about every 10 minutes. Not allowed on a read replica or a database with a standby. */
       auto_pause_minutes?: number;
+      /**
+       * @description Valkey only: what happens when the data reaches the memory limit. `noeviction` (the default) refuses writes with an out-of-memory error and keeps every key, which queues such as BullMQ need; the others remove keys to make room (`allkeys-lru` suits a cache). Change it later with *Update a database*. Sent for another engine it is refused with `ENGINE_FEATURE_UNSUPPORTED`.
+       * @enum {string}
+       */
+      eviction_policy?: "noeviction" | "allkeys-lru" | "volatile-lru" | "allkeys-lfu" | "volatile-lfu" | "volatile-ttl";
     };
     Database: {
       /** @description True when the database refuses plaintext connections and presents a certificate for its hostname that chains to *Get the database CA certificate*. */
@@ -10813,6 +11704,23 @@ export interface components {
        */
       paused_at: string | null;
       /**
+       * @description Valkey only: the eviction policy, applied to the server within about 10 minutes of a change. Null for the SQL engines.
+       * @enum {string|null}
+       */
+      eviction_policy:
+        | "noeviction"
+        | "allkeys-lru"
+        | "volatile-lru"
+        | "allkeys-lfu"
+        | "volatile-lfu"
+        | "volatile-ttl"
+        | null;
+      /**
+       * @description Valkey only: `rediss://<admin_username>@<hostname>:<port>/0`. Add the password after the user name (`rediss://user:password@...`), and verify the server with *Get the database CA certificate*. TLS only. Null for the SQL engines and before the database has a hostname.
+       * @example rediss://dbadmin@db-7k2q9x.af-abj-1.db.pantechdynamics.com:6379/0
+       */
+      connection_uri: string | null;
+      /**
        * @description The admin login to connect as: the one chosen at create, or `dbadmin`. `pantech_admin` for a database created before the login could be chosen.
        * @example dbadmin
        */
@@ -10834,10 +11742,10 @@ export interface components {
        */
       name: string;
       /**
-       * @description `postgresql`, `mysql` or `mariadb`.
+       * @description `postgresql`, `mysql`, `mariadb` or `valkey`.
        * @enum {string}
        */
-      engine: "postgresql" | "mysql" | "mariadb";
+      engine: "postgresql" | "mysql" | "mariadb" | "valkey";
       /**
        * @description The engine's version line, e.g. `18` or `8.4`. Minor updates within the line are applied by the platform.
        * @example 18
@@ -10998,7 +11906,7 @@ export interface components {
     };
     DatabaseEngine: {
       /**
-       * @description The value `engine` takes in *Create a database*: `postgresql`, `mysql` or `mariadb`.
+       * @description The value `engine` takes in *Create a database*: `postgresql`, `mysql`, `mariadb` or `valkey`.
        * @example postgresql
        */
       engine: string;
@@ -11008,12 +11916,26 @@ export interface components {
        */
       display_name: string;
       /**
-       * @description The port its databases listen on: 5432 or 3306.
+       * @description The port its databases listen on: 5432, 3306 or 6379 (Valkey, TLS only).
        * @example 5432
        */
       port: number;
       /** @description Whether a new database of this engine can be created with `encrypted: true`. When false, `encrypted: true` is refused with `DATABASE_FEATURE_NOT_AVAILABLE`. */
       encryption_available: boolean;
+      /**
+       * @description Valkey: the eviction policies a database may use (`eviction_policy`). Empty for the SQL engines.
+       * @example [
+       *       "noeviction",
+       *       "allkeys-lru",
+       *       "volatile-lru",
+       *       "allkeys-lfu",
+       *       "volatile-lfu",
+       *       "volatile-ttl"
+       *     ]
+       */
+      eviction_policies: string[];
+      /** @description Valkey: the policy a new database gets when `eviction_policy` is left out (`noeviction`). Null for the SQL engines. */
+      default_eviction_policy: string | null;
       /**
        * @description Whether a database of this engine can be restored from a snapshot or copied at a point in time (`source_snapshot_id` or `restore_from_database_id` in *Create a database*). When false, those return 503 `DATABASE_RESTORE_UNAVAILABLE`.
        * @example true
@@ -11262,13 +12184,23 @@ export interface components {
       custom_size: boolean;
       /** @description The storage class, e.g. `shared` or `local`; null when not stated. */
       storage_type?: string | null;
-      /** @description `NGN` or `USD`: your organization's currency. */
+      /** @description `NGN` or `USD`: your organization's currency, or the one requested. */
       currency: string;
       /**
        * Format: int64
-       * @description Price per hour in minor units of `currency`: for the whole volume, or per GB for a custom-size offering.
+       * @description One hour in minor units of `currency`, rounded: for the whole volume, or per GB for a custom-size offering.
        */
       hourly_price_minor: number;
+      /**
+       * Format: int64
+       * @description A 730-hour month in minor units of `currency`: for the whole volume, or per GB for a custom-size offering. Use this, not hourly × 730, to show a monthly price.
+       */
+      monthly_price_minor: number;
+      /**
+       * Format: int64
+       * @description The exact price of one GB-hour, in millionths of a minor unit.
+       */
+      price_per_gb_hour_micros: number;
     };
     DiskOfferingList: {
       data: components["schemas"]["DiskOffering"][];
@@ -11408,6 +12340,225 @@ export interface components {
       agent_zones?: string[];
       /** @description The zones where `address_rotation` can be set when creating an instance from this image: the same as `agent_zones`, and empty for an image the agent runs on that a dynamic IP is not offered on (Ubuntu 20.04 and 22.04, CentOS Stream 9 and 10, Rocky Linux 8 and openSUSE Leap 15.5). */
       dynamic_ip_zones?: string[];
+      /**
+       * @description `public` for a catalogue image, `private` for one of your organization's custom images.
+       * @enum {string}
+       */
+      visibility?: "public" | "private";
+      /**
+       * @description `org` for a custom image; null for a catalogue image.
+       * @enum {string|null}
+       */
+      owner?: "org" | null;
+      /** @description A custom image's description; null for a catalogue image. */
+      description?: string | null;
+      /**
+       * @description A custom image's status (launch from it once it is `available`); null for a catalogue image.
+       * @enum {string|null}
+       */
+      status?: "creating" | "available" | "failed" | "deleting" | null;
+      /** @description A custom image's stored size, which is billed (per GiB-month, rounded up to whole GiB, at the snapshot rate). */
+      size_bytes?: number | null;
+      /** @description The smallest plan disk, in GB, a custom image fits on. */
+      min_disk_gb?: number | null;
+      /** @description The instance a custom image was made from. */
+      source_instance_id?: string | null;
+      /** @description The snapshot a custom image was made from. */
+      source_snapshot_id?: string | null;
+      /** @description The catalogue image the custom image's source ran; its minimums and agent support apply. */
+      source_image_id?: string | null;
+      /**
+       * Format: date-time
+       * @description When the custom image was requested; null for a catalogue image.
+       */
+      created_at?: string | null;
+    };
+    CreateImageRequest: {
+      /**
+       * @description 1 to 64 characters, no leading or trailing spaces.
+       * @example web-golden-2026-12
+       */
+      name: string;
+      /** @description Optional, at most 255 characters. */
+      description?: string;
+      /** @description Exactly one of `instance_id` (a stopped instance) or `snapshot_id` (a snapshot of an instance's main disk). */
+      source: {
+        /** @example vm_06gk3x9tq7m2v8r4y1c5d0zp8w */
+        instance_id?: string;
+        /** @example snap_06gk3x9tq7m2v8r4y1c5d0zp8w */
+        snapshot_id?: string;
+      };
+    };
+    UpdateImageRequest: {
+      name?: string;
+      description?: string;
+    };
+    AppList: {
+      data: components["schemas"]["App"][];
+      /** @description Always null: this list is returned whole. */
+      next_cursor: string | null;
+    };
+    App: {
+      /**
+       * @description Send as `app_slug` in *Create an instance*.
+       * @example wordpress
+       */
+      slug: string;
+      /** @example WordPress */
+      name: string;
+      /**
+       * @description The version Pantech installs, pinned and tested.
+       * @example 7.2.0
+       */
+      version: string;
+      summary: string;
+      description: string;
+      /** @example Websites */
+      category: string;
+      licence: {
+        /**
+         * @description The app's licence (SPDX identifier where there is one).
+         * @example GPL-2.0-or-later
+         */
+        name: string;
+        /** Format: uri */
+        url: string;
+      };
+      /**
+       * @description The smallest plan the app was tested on. A smaller plan is refused with `APP_PLAN_TOO_SMALL`.
+       * @example individual
+       */
+      min_plan_slug: string;
+      /** @description What the plan must have at least. */
+      minimums: {
+        vcpu: number;
+        memory_mb: number;
+        disk_gb: number;
+      };
+      /**
+       * @description The only image the app installs on; *Create an instance* uses it when `image_slug` is left out.
+       * @example ubuntu-24-04
+       */
+      image_slug: string;
+      ports: components["schemas"]["AppPort"][];
+      /**
+       * @description `preseeded`: installed with an administrator and a generated password shown once. `first_visitor`: the first person to open it becomes the administrator, so its admin page answers only your address until you open it.
+       * @enum {string}
+       */
+      admin_mode: "preseeded" | "first_visitor";
+      /** @description `app_settings.admin_email` is required. */
+      admin_email_required: boolean;
+      /** @description `app_settings.domain` is accepted. */
+      domain_supported: boolean;
+      /** @description About how long the first-boot install takes. */
+      install_minutes: number;
+      /** Format: uri */
+      docs_url: string;
+      /** Format: uri */
+      project_url: string;
+    };
+    AppPort: {
+      /** @example 80 */
+      port: number;
+      /** @enum {string} */
+      protocol: "tcp";
+      /** @example Website and admin */
+      purpose: string;
+      /** @description The port of a `first_visitor` app's admin page, limited to your address until opened. */
+      admin_page: boolean;
+    };
+    /** @description Settings for the app named by `app_slug`. Every value is checked strictly before it reaches the instance. */
+    AppSettings: {
+      /**
+       * @description The administrator's email address: letters, digits and `. _ % + -` before the `@`. Required when the app's `admin_email_required` is true (`APP_ADMIN_EMAIL_REQUIRED`); otherwise `INVALID_APP_ADMIN_EMAIL`.
+       * @example owner@example.com
+       */
+      admin_email?: string;
+      /**
+       * @description Optional, for apps with `domain_supported`: the host name the app will be served at, used for its URLs and trusted hosts. Point its DNS at the instance yourself. `INVALID_APP_DOMAIN` or `APP_DOMAIN_NOT_SUPPORTED` otherwise.
+       * @example blog.example.com
+       */
+      domain?: string;
+      /**
+       * @description The public IPv4 address (or a /16 to /32 range) a `first_visitor` app's admin page and SSH answer until you open the page. Left out, the address you call from is used; when that is unknown or private a `first_visitor` app is refused with `APP_ADMIN_ACCESS_REQUIRED`. `INVALID_APP_ADMIN_ACCESS_CIDR` for a private, reserved or wider range.
+       * @example 102.89.10.20
+       */
+      admin_access_cidr?: string;
+      /** @description In a VPC subnet only: give the instance a static NAT public address once it runs, and add subnet rules for the app's ports. The address is billed as a static IP. Outside a VPC it is refused with `APP_PUBLIC_IP_NOT_IN_VPC` (every instance there has a public address). */
+      public_ip?: boolean;
+    };
+    InstanceApp: {
+      instance_id: string;
+      app_slug: string;
+      app_name: string;
+      app_version: string;
+      /** @enum {string} */
+      admin_mode: "preseeded" | "first_visitor";
+      /** @description The login Pantech created (null when the app logs in by email or has no username). */
+      admin_username: string | null;
+      admin_email: string | null;
+      domain: string | null;
+      /** @description Where the app answers, once installed. Null until the instance has an address. */
+      url: string | null;
+      /** @description The generated password can still be shown, once. */
+      password_available: boolean;
+      password_shown: boolean;
+      /** @description Your address, which SSH and a locked admin page answer. */
+      admin_access_cidr: string | null;
+      /** @description The admin page answers everyone (always true for `preseeded` apps). */
+      admin_open: boolean;
+      /** @description Pantech created and manages this instance's own firewall for the app. Always false in a VPC subnet, whose rules are yours. */
+      firewall_managed: boolean;
+      /**
+       * @description In a VPC with `public_ip`: `pending` until the instance runs, then `requested` once the static NAT address is asked for; `failed` if it could not be done (add an address yourself). `none` otherwise. The address opens nothing by itself: see `required_subnet_rules`.
+       * @enum {string}
+       */
+      public_ip_state: "none" | "pending" | "requested" | "failed";
+      ports: {
+        port: number;
+        purpose: string;
+        /** @description Who the rule admits: `0.0.0.0/0` or your address. */
+        source: string;
+      }[];
+      install_minutes: number;
+      docs_url: string | null;
+      instance_state: string | null;
+      /** @description The VPC subnet the instance is in; null outside a VPC. */
+      subnet_id: string | null;
+      /**
+       * @description VPC only. `configured_by_customer` when the subnet already admits every rule in `required_subnet_rules`; `not_configured` otherwise (or when the subnet's rules could not be read). Pantech never changes subnet rules by itself. Null outside a VPC.
+       * @enum {string|null}
+       */
+      subnet_access: "not_configured" | "configured_by_customer" | null;
+      /** @description VPC only: the ingress rules the app needs on its subnet. A subnet rule admits traffic to every server in the subnet. Null outside a VPC. */
+      required_subnet_rules: components["schemas"]["InstanceAppSubnetRule"][] | null;
+      /** @description Subnet rules Pantech added at your request with `POST /public/v1/instances/{instance_id}/app/subnet-rules`; they are removed when the instance is deleted. Empty when none. */
+      added_subnet_rule_ids: string[];
+    };
+    InstanceAppSubnetRule: {
+      /** @description A suggested free rule number (from 5000), null when the subnet already admits this rule. */
+      number: number | null;
+      /** @enum {string} */
+      direction: "ingress";
+      /** @enum {string} */
+      protocol: "tcp";
+      port_start: number;
+      port_end: number;
+      /** @description The CIDR the rule admits: `0.0.0.0/0` or your address. */
+      source: string;
+      /** @enum {string} */
+      action: "allow";
+      /** @description What the port is for, e.g. `SSH` or `Web`. */
+      purpose: string;
+      /** @description The subnet already admits this traffic: an allow rule covers it and no lower-numbered deny rule takes any of its source first. */
+      present: boolean;
+    };
+    AppCredentials: {
+      /** @description The login (null when the app logs in by email: use `admin_email`). */
+      username: string | null;
+      /** @description The generated password. Shown once; store it now. */
+      password: string;
+      url: string | null;
     };
     ImageList: {
       data: components["schemas"]["Image"][];
@@ -11494,6 +12645,10 @@ export interface components {
       };
       /** @description Why the last change failed, when it did; otherwise null. */
       failure?: components["schemas"]["Failure"];
+      /** @description True when the instance was created, or last rebuilt, with `user_data`. The user data itself is never returned. */
+      user_data_present?: boolean;
+      /** @description The custom image the instance boots from, or null. */
+      custom_image_id?: string | null;
       /**
        * Format: date-time
        * @description When it was created (RFC 3339, UTC).
@@ -11998,9 +13153,162 @@ export interface components {
       pricing_complete: boolean;
       /**
        * Format: int64
-       * @description The sum of every priced line, in minor units. Lines that could not be priced are left out.
+       * @description The sum of every priced line before VAT, in minor units, whether or not `pricing_complete`. Lines that could not be priced are left out and listed in `unpriced_lines`.
        */
       priced_subtotal_minor: number;
+      /** @description Object storage, when requested. A month with stored data costs at least the monthly minimum (from January 2027, ₦1,000 or $1 before VAT): `minimum_top_up` is what tops it up. */
+      object_storage: {
+        storage_gb: number;
+        egress_gb: number;
+        write_requests: number;
+        read_requests: number;
+        storage: components["schemas"]["PricingAmount"];
+        egress: components["schemas"]["PricingAmount"];
+        writes: components["schemas"]["PricingAmount"];
+        reads: components["schemas"]["PricingAmount"];
+        minimum_top_up: components["schemas"]["PricingAmount"];
+        total: components["schemas"]["PricingAmount"];
+      } | null;
+      /** @description Managed databases, each priced as servers of its plan without a public address (a standby is a second server), plus the connection pooler and a public endpoint's address when asked for. */
+      databases: {
+        plan_slug: string;
+        quantity: number;
+        running_hours: number;
+        /** @description The data disk priced: the request's, or the plan's disk when it sent 0. */
+        storage_gb: number;
+        standby: boolean;
+        connection_pooler: boolean;
+        public_endpoint: boolean;
+        servers: components["schemas"]["PricingAmount"];
+        pooler: components["schemas"]["PricingAmount"];
+        endpoint_address: components["schemas"]["PricingAmount"];
+        total: components["schemas"]["PricingAmount"];
+      }[];
+      /** @description An appliance load balancer is billed as its own 1 vCPU, 1 GB server with a 25 GB disk and a public address; a VPC load balancer is included with its VPC. */
+      load_balancers: {
+        /** @enum {string} */
+        kind: "appliance" | "vpc";
+        count: number;
+        total: components["schemas"]["PricingAmount"];
+      }[];
+      public_ips: {
+        count: number;
+        total: components["schemas"]["PricingAmount"];
+      } | null;
+      /** @description Hosted DNS zones: the first `free_zones` are free. */
+      dns_zones: {
+        count: number;
+        free_zones: number;
+        billable_zones: number;
+        total: components["schemas"]["PricingAmount"];
+      } | null;
+      /** @description Clusters have no control-plane fee: nodes are billed as servers of the node plan without an address, and a public endpoint as one public address. */
+      kubernetes_clusters: {
+        node_plan_slug: string;
+        node_count: number;
+        running_hours: number;
+        public_endpoint: boolean;
+        /** Format: int64 */
+        control_plane_minor: number;
+        nodes: components["schemas"]["PricingAmount"];
+        endpoint_address: components["schemas"]["PricingAmount"];
+        total: components["schemas"]["PricingAmount"];
+      }[];
+      functions: {
+        requests: number;
+        gb_seconds: number;
+        requests_amount: components["schemas"]["PricingAmount"];
+        compute_amount: components["schemas"]["PricingAmount"];
+        total: components["schemas"]["PricingAmount"];
+      } | null;
+      /** @description Every requested line that could not be priced, by its place in the request. Empty exactly when `pricing_complete`. */
+      unpriced_lines: {
+        line: string;
+        reason: string;
+      }[];
+      /** @description With `include_vat`: VAT on `priced_subtotal_minor`. Null otherwise. */
+      vat: {
+        /** @description 750 is 7.5%. */
+        rate_basis_points: number;
+        /** Format: int64 */
+        amount_minor: number;
+      } | null;
+      /**
+       * Format: int64
+       * @description With `include_vat`: `priced_subtotal_minor` plus VAT. Null otherwise.
+       */
+      total_minor: number | null;
+    };
+    PricingAmount: {
+      priced: boolean;
+      /**
+       * Format: int64
+       * @description In minor units; null when not priced.
+       */
+      amount_minor: number | null;
+      /** @description Why it could not be priced (`plan_not_found`, `not_priced`, `storage_below_plan_disk`, `unavailable`); null when priced. */
+      unpriced_reason: string | null;
+    };
+    RateCard: {
+      /** @description Hours in the month monthly prices assume: 730. */
+      nominal_month_hours: number;
+      /** @description VAT added to monthly bills: 750 is 7.5%. */
+      vat_rate_basis_points: number;
+      /** @description Always false. */
+      prices_include_vat: boolean;
+      meters: {
+        meter: string;
+        /** @description `compute`, `block_storage`, `networking`, `dns`, `object_storage`, `databases`, `functions` or `container_registry`. */
+        product: string;
+        name: string;
+        /** @description `charge`, or `credit` for a discount (negative amounts). */
+        kind: string;
+        /**
+         * Format: int64
+         * @description The quantity of the meter's unit the reference price is for.
+         */
+        reference_quantity: number;
+        /** @description What `reference_quantity` is, e.g. `GB-month`, `1,000 read requests`. */
+        reference_unit: string;
+        prices: {
+          currency: string;
+          priced: boolean;
+          /**
+           * Format: int64
+           * @description One unit, in millionths of a minor unit.
+           */
+          unit_price_micros: number | null;
+          /** Format: int64 */
+          reference_amount_micros: number | null;
+          /** Format: int64 */
+          reference_amount_minor: number | null;
+        }[];
+      }[];
+      plans: {
+        slug: string;
+        name: string;
+        vcpu: number;
+        memory_mb: number;
+        disk_gb: number;
+        prices: {
+          currency: string;
+          server: components["schemas"]["PricingAmount"];
+          server_without_public_address: components["schemas"]["PricingAmount"];
+          kubernetes_node: components["schemas"]["PricingAmount"];
+        }[];
+      }[];
+      appliance_load_balancer: components["schemas"]["PricingCurrencyAmount"][];
+      dns_free_zones: number;
+      /** Format: int64 */
+      kubernetes_control_plane_minor: number;
+      object_storage_monthly_minimum: components["schemas"]["PricingCurrencyAmount"][];
+    };
+    PricingCurrencyAmount: {
+      currency: string;
+      priced: boolean;
+      /** Format: int64 */
+      amount_minor: number | null;
+      unpriced_reason: string | null;
     };
     PricingEstimateRequest: {
       /**
@@ -12022,6 +13330,48 @@ export interface components {
       network_count?: number;
       /** @description Snapshot storage in GB. */
       snapshot_gb?: number;
+      /** @description A month of object storage: GiB stored on average, GiB sent out, and requests. */
+      object_storage?: {
+        storage_gb?: number;
+        egress_gb?: number;
+        /** @description Uploads, copies, multipart parts, listings and bucket changes. */
+        write_requests?: number;
+        /** @description Downloads and existence checks (GET, HEAD). */
+        read_requests?: number;
+      };
+      databases?: {
+        plan_slug: string;
+        quantity: number;
+        running_hours: number;
+        /** @description Data disk in GB; 0 or absent is the plan's disk, and it cannot be smaller. */
+        storage_gb?: number;
+        /** @description A standby server, billed as a second server. */
+        standby?: boolean;
+        connection_pooler?: boolean;
+        public_endpoint?: boolean;
+      }[];
+      load_balancers?: {
+        /** @enum {string} */
+        kind: "appliance" | "vpc";
+        count: number;
+      }[];
+      /** @description Additional public IPs (static IPs), each held all month. */
+      public_ip_count?: number;
+      /** @description Hosted DNS zones; the first 5 are free. */
+      dns_zone_count?: number;
+      kubernetes_clusters?: {
+        node_plan_slug: string;
+        node_count: number;
+        running_hours: number;
+        public_endpoint?: boolean;
+      }[];
+      functions?: {
+        requests?: number;
+        /** @description Memory × run time, in GiB-seconds. */
+        gb_seconds?: number;
+      };
+      /** @description Also return VAT and the total with VAT. */
+      include_vat?: boolean;
     };
     /** @description A kind's filled template. Which fields a kind takes is fixed: `instances` for every kind but `cleanup_storage`, `schedule` only for `stop_on_schedule`, `volumes` and `snapshots` only for `cleanup_storage`; a field a kind does not take is null or false. */
     GoalTemplate: {
@@ -12403,6 +13753,13 @@ export interface components {
        * @example ubuntu-24-04
        */
       image_slug?: string;
+      /**
+       * @description Instead of `image_slug`: an image's `id`, such as one of your custom images (`cimg_…`, in the instance's region and no bigger than its disk). Send `image_slug` or `image_id`, not both.
+       * @example cimg_06gk3x9tq7m2v8r4y1c5d0zp8w
+       */
+      image_id?: string;
+      /** @description Optional new cloud-init user data for the reinstalled disk, with the same rules as *Create an instance*'s `user_data`. Left out, the instance keeps its current user data. Refused for an encrypted instance. */
+      user_data?: string;
     };
     Region: {
       /** @description e.g. `af-abj`. */
@@ -12569,6 +13926,11 @@ export interface components {
       next_cursor: string | null;
     };
     SecurityGroupRule: {
+      /**
+       * @description `cloudflare`: an `ingress` rule from Cloudflare's ranges, kept current by the platform. Send it with an empty `cidr` and it is expanded into one rule per range, each read back with `source_preset` set; send those back as they are (or the single rule again) on a later change. At most 5 such rules a group. Null for a rule you wrote.
+       * @enum {string|null}
+       */
+      source_preset?: "cloudflare" | null;
       /**
        * @description `ingress` (into the instance) or `egress` (out of it).
        * @enum {string}
@@ -14905,6 +16267,8 @@ export interface components {
       read: boolean;
       /** @description Only owners and admins may hold the action (`members:ReadSignIns`). A policy can deny it to an admin but never grant it to a member. */
       managers_only?: boolean;
+      /** @description The action erases data or cannot be undone (every delete, and actions such as `instances:Rebuild`, `certificates:Export` or `tunnels:RevokeCredential`). An AI app's key also needs the `delete` scope for it, and `pol_pantech_deny_delete` denies it. */
+      destructive?: boolean;
     };
     IamActionList: {
       data: components["schemas"]["IamAction"][];
@@ -15390,6 +16754,12 @@ export interface components {
     };
   };
   parameters: {
+    /** @description The tunnel's id, `tun_…`. */
+    TunnelID: string;
+    /** @description The custom domain's id, `tud_…`. */
+    TunnelDomainID: string;
+    /** @description The credential's id, `tuc_…`. */
+    TunnelCredentialID: string;
     /** @description Items per page, 1 to 100. Defaults to 50. */
     Limit: number;
     /** @description The previous page's `next_cursor`, to get the next page. Leave out for the first page; keep the other parameters the same. */
@@ -15415,8 +16785,10 @@ export interface components {
       | "deleted"
       | "failed"
       | "unknown";
-    /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+    /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
     IdempotencyKey: string;
+    /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+    IdempotencyKeyOptional: string;
   };
   requestBodies: never;
   headers: never;
@@ -15471,7 +16843,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -16053,7 +17425,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -16136,7 +17508,9 @@ export interface operations {
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `name` `INVALID_DATABASE_NAME`: the name is empty or longer than 255 characters.
-       *     `engine` `INVALID_DATABASE_ENGINE`: use `postgresql`, `mysql` or `mariadb`.
+       *     `engine` `INVALID_DATABASE_ENGINE`: use `postgresql`, `mysql`, `mariadb`, or `valkey` where Managed Valkey is on for your organization.
+       *     `eviction_policy` `INVALID_DATABASE_EVICTION_POLICY`: use `noeviction`, `allkeys-lru`, `volatile-lru`, `allkeys-lfu`, `volatile-lfu` or `volatile-ttl`.
+       *     `ENGINE_FEATURE_UNSUPPORTED`: an option this engine does not have, such as `eviction_policy` for a SQL engine, or for Valkey a read replica, a standby, pooling, point-in-time recovery, a parameter group, insights, audit logging, temporary logins, auto-pause, or a port, character set, collation, time zone or initial database. Leave it out.
        *     `version` `INVALID_DATABASE_VERSION`: the version line is not offered for new databases. Pick one from `GET /public/v1/database-engines`.
        *     `zone_id` `INVALID_DATABASE_ZONE`: the zone is missing or not one your organization can use. Pick one from `GET /public/v1/regions`.
        *     `zone_id` `DATABASE_VERSION_NOT_AVAILABLE_IN_ZONE`: this version is not offered in this zone yet. Pick a zone from the version's `zones`.
@@ -16156,7 +17530,7 @@ export interface operations {
        *     `access_rules` `INVALID_ACCESS_RULE`: each rule must be an IPv4 CIDR with a prefix of /8 or longer, such as `<subnet-cidr>` or `<private-network-ip>/32`; `0.0.0.0/0` is refused.
        *     `access_rules` `TOO_MANY_ACCESS_RULES`: at most 50 rules. Merge neighbouring ranges, or attach a security group.
        *     `access_rules` `DUPLICATE_ACCESS_RULE`: the same range appears twice (after masking host bits). Remove the repeat.
-       *     `admin_username` `INVALID_DATABASE_ADMIN_USERNAME`: use 3 to 32 lowercase letters, digits or underscores, starting with a letter, and not a reserved name (`root`, `postgres`, `public`, `none`, `all`, `user`, `sys`, `system`, `replication`, `current_user`, `current_role`, `session_user`, or a name starting with `pg_`, `mysql`, `mariadb` or `pantech`).
+       *     `admin_username` `INVALID_DATABASE_ADMIN_USERNAME`: use 3 to 32 lowercase letters, digits or underscores, starting with a letter, and not a reserved name (`root`, `postgres`, `public`, `none`, `all`, `user`, `sys`, `system`, `replication`, `current_user`, `current_role`, `session_user`, `default` on Valkey, or a name starting with `pg_`, `mysql`, `mariadb` or `pantech`).
        *     `password` `INVALID_DATABASE_PASSWORD`: use 16 to 128 printable ASCII characters with no spaces, single or double quotes, or backslashes; or leave it out to have one generated.
        *     `custom_port` `INVALID_DATABASE_PORT`: use a port from 1024 to 65535 other than 4444, 6032, 6033, 6070, 6432, 33060 and 33062.
        *     `charset` `INVALID_DATABASE_CHARSET`: the engine does not offer that charset or collation, or the two do not go together.
@@ -16257,9 +17631,9 @@ export interface operations {
         /** @description Keep a last snapshot of the database under this name. The database is deleted only once that snapshot is finished; if it cannot be taken, the operation fails with `DATABASE_FINAL_SNAPSHOT_FAILED` and the data is kept. The snapshot is billed like any other until you delete it, and you can restore a new database from it. Left out, no snapshot is kept for you. */
         final_snapshot_name?: string;
       };
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The database's id, e.g. `db_...`. */
@@ -16286,10 +17660,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -16352,7 +17723,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -16395,6 +17766,17 @@ export interface operations {
           audit_logging_enabled?: boolean;
           /** @description Stop the database after this many minutes with no connections: 15 to 10080, or 0 to leave it running. It does not start by itself when an application connects. */
           auto_pause_minutes?: number;
+          /**
+           * @description Valkey only: the eviction policy. Applied to the running server within about 10 minutes, with no restart and no lost keys.
+           * @enum {string}
+           */
+          eviction_policy?:
+            | "noeviction"
+            | "allkeys-lru"
+            | "volatile-lru"
+            | "allkeys-lfu"
+            | "volatile-lfu"
+            | "volatile-ttl";
           /** @description Reachable from the internet at `public_endpoint`, from the addresses its access rules allow. Databases in a VPC subnet only. The public address is billed hourly while it is held. */
           publicly_accessible?: boolean;
           private_link_enabled?: boolean;
@@ -16425,6 +17807,8 @@ export interface operations {
       /**
        * @description `DATABASE_PITR_NEEDS_BACKUPS`: point-in-time recovery needs `backup_retention_days` of 1 or more.
        *     `INVALID_DATABASE_AUTO_PAUSE`: `auto_pause_minutes` must be 0 or from 15 to 10080.
+       *     `INVALID_DATABASE_EVICTION_POLICY`: `eviction_policy` is not one of the offered policies.
+       *     `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`).
        */
       422: {
         headers: {
@@ -16449,7 +17833,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -16565,7 +17949,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -16682,7 +18066,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -16798,7 +18182,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -16895,7 +18279,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -16990,7 +18374,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17017,7 +18401,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17114,7 +18498,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17166,6 +18550,15 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   listDatabaseAlerts: {
@@ -17197,7 +18590,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17232,9 +18625,9 @@ export interface operations {
   deleteDatabaseAlert: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         database_id: string;
@@ -17269,7 +18662,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17300,14 +18693,23 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   deleteDatabaseUser: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         database_id: string;
@@ -17333,7 +18735,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17360,14 +18762,23 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   deleteLogicalDatabase: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         database_id: string;
@@ -17418,7 +18829,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17451,13 +18862,22 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   promoteDatabaseReplica: {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17477,13 +18897,22 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   failoverDatabase: {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17503,13 +18932,22 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   configureDatabasePooling: {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17562,7 +19000,10 @@ export interface operations {
         };
       };
       413: components["responses"]["PayloadTooLarge"];
-      /** @description `INVALID_DATABASE_POOLING`: `pool_mode` is not `transaction` or `session`, or `pool_size` is outside 1-500. */
+      /**
+       * @description `INVALID_DATABASE_POOLING`: `pool_mode` is not `transaction` or `session`, or `pool_size` is outside 1-500.
+       *     `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`).
+       */
       422: {
         headers: {
           [name: string]: unknown;
@@ -17601,7 +19042,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -17651,9 +19092,9 @@ export interface operations {
   deleteDatabaseEncryptionKey: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         encryption_key_id: string;
@@ -17697,7 +19138,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17742,7 +19183,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17822,7 +19263,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -17883,9 +19324,9 @@ export interface operations {
   deleteDatabasePrivateEndpoint: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         database_id: string;
@@ -17953,7 +19394,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -17984,14 +19425,23 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   deleteDatabaseParameterGroup: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         group_id: string;
@@ -18032,7 +19482,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18068,7 +19518,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18095,6 +19545,15 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   getDatabaseInsights: {
@@ -18135,6 +19594,15 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   getDatabaseRecommendations: {
@@ -18160,13 +19628,22 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   upgradeDatabaseMajorVersion: {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18193,6 +19670,15 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   listDatabaseBlueGreen: {
@@ -18224,7 +19710,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18262,13 +19748,22 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       413: components["responses"]["PayloadTooLarge"];
+      /** @description `ENGINE_FEATURE_UNSUPPORTED`: this feature is not available for the database's engine (Valkey has no SQL features; see *Managed Valkey* in `GET /public/v1/database-engines`). */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   switchoverDatabaseBlueGreen: {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18295,7 +19790,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18383,7 +19878,10 @@ export interface operations {
         };
       };
       413: components["responses"]["PayloadTooLarge"];
-      /** @description `INVALID_DATABASE_OBJECT_NAME`: `database_user` is missing or not a database user's name. */
+      /**
+       * @description `INVALID_DATABASE_OBJECT_NAME`: `database_user` is missing or not a database user's name.
+       *     `ENGINE_FEATURE_UNSUPPORTED`: temporary logins are not available for the database's engine (Valkey).
+       */
       422: {
         headers: {
           [name: string]: unknown;
@@ -18425,7 +19923,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18543,7 +20041,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18637,7 +20135,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18825,7 +20323,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -18989,9 +20487,9 @@ export interface operations {
   deleteDatabaseSnapshot: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The database's id, e.g. `db_...`. */
@@ -19020,10 +20518,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -19076,7 +20571,10 @@ export interface operations {
   };
   listDiskOfferings: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description `NGN` or `USD`; your organization's currency when absent. */
+        currency?: "NGN" | "USD";
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -19102,6 +20600,24 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+      /** @description `NOT_FOUND`: prices are not available on this platform yet. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: `currency` `UNSUPPORTED_CURRENCY`: use `NGN` or `USD`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       429: components["responses"]["RateLimited"];
       503: components["responses"]["QuotaUnavailable"];
     };
@@ -19110,6 +20626,8 @@ export interface operations {
     parameters: {
       query?: {
         size_gb?: number;
+        /** @description `NGN` or `USD`; your organization's currency when absent. */
+        currency?: "NGN" | "USD";
       };
       header?: never;
       path: {
@@ -19142,6 +20660,9 @@ export interface operations {
             hourly_price_minor: number;
             /** Format: int64 */
             monthly_price_minor: number;
+            /** Format: int64 */
+            price_per_gb_hour_micros: number;
+            nominal_month_hours: number;
           };
         };
       };
@@ -19160,6 +20681,7 @@ export interface operations {
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `size_gb` `INVALID_SIZE`: send a whole number of GB, at least 1.
        *     `size_gb` `SIZE_REQUIRED`: this offering is custom-size, so `size_gb` is required.
+       *     `currency` `UNSUPPORTED_CURRENCY`: use `NGN` or `USD`.
        */
       422: {
         headers: {
@@ -19241,7 +20763,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -19476,9 +20998,9 @@ export interface operations {
   deleteDNSZone: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The zone's id (`dnsz_…`). */
@@ -19505,10 +21027,7 @@ export interface operations {
           "application/json": components["schemas"]["DNSZone"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -19574,7 +21093,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -19746,7 +21265,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -19955,7 +21474,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -20092,7 +21611,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -20291,9 +21810,9 @@ export interface operations {
   deleteDNSRecord: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
         /** @description The record's `version`. The change is refused with `412 VERSION_CONFLICT` unless it is still the current version. Leave it out to change whatever is there. An entity-tag form (`"3"`) is accepted too. */
         "If-Match"?: number;
       };
@@ -20325,8 +21844,7 @@ export interface operations {
         };
       };
       /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
        *     `VALIDATION_FAILED` with `If-Match` `INVALID_VERSION`: send the record's `version`, a positive integer.
        */
       400: {
@@ -20406,7 +21924,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
         /** @description The record's `version`. The change is refused with `412 VERSION_CONFLICT` unless it is still the current version. Leave it out to change whatever is there. An entity-tag form (`"3"`) is accepted too. */
         "If-Match"?: number;
@@ -20540,7 +22058,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -20671,7 +22189,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -20813,7 +22331,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -21114,7 +22632,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -21292,7 +22810,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -21492,7 +23010,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -21659,7 +23177,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -21768,7 +23286,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -21958,7 +23476,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -22088,7 +23606,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -22199,9 +23717,9 @@ export interface operations {
   deleteFirewallRule: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The rule's id (`aclr_...` for a firewall rule, `pfr_...` for a port forwarding rule). */
@@ -22228,10 +23746,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -22393,7 +23908,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -22570,9 +24085,9 @@ export interface operations {
         /** @description Delete the bucket even though it holds objects, which are removed with it. */
         force?: boolean;
       };
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The bucket's id, starting `bkt_`. */
@@ -22600,8 +24115,7 @@ export interface operations {
         };
       };
       /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
        *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
        */
       400: {
@@ -22679,7 +24193,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -22860,7 +24374,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -22959,9 +24473,9 @@ export interface operations {
   revokeObjectStorageKey: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The access key's id, starting `osk_`. */
@@ -22979,8 +24493,7 @@ export interface operations {
         content?: never;
       };
       /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
        *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
        */
       400: {
@@ -23082,7 +24595,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -23177,7 +24690,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23362,7 +24875,7 @@ export interface operations {
         key: string;
       };
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23408,7 +24921,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23447,7 +24960,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23559,7 +25072,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23595,7 +25108,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23647,7 +25160,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23693,7 +25206,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23737,7 +25250,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23780,7 +25293,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23823,7 +25336,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23896,7 +25409,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23942,7 +25455,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -23982,7 +25495,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24028,7 +25541,7 @@ export interface operations {
         part_number: number;
       };
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24063,7 +25576,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24113,7 +25626,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24179,7 +25692,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24263,7 +25776,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24344,7 +25857,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24415,7 +25928,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24510,7 +26023,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24548,9 +26061,9 @@ export interface operations {
   revokeBucketShare: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         bucket_id: string;
@@ -24602,7 +26115,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24642,9 +26155,9 @@ export interface operations {
   deleteBucketNotification: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         bucket_id: string;
@@ -24669,7 +26182,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24734,7 +26247,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24772,9 +26285,9 @@ export interface operations {
   deleteBucketDomain: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         bucket_id: string;
@@ -24799,7 +26312,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -24882,7 +26395,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -25034,9 +26547,9 @@ export interface operations {
   deleteFunction: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The function's id. */
@@ -25064,8 +26577,7 @@ export interface operations {
         };
       };
       /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
        *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
        */
       400: {
@@ -25107,7 +26619,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -25203,7 +26715,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -25299,7 +26811,7 @@ export interface operations {
       };
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
-       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3`, `go1.25`, `ruby3.3` or `php8.4`.
+       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3`, `go1.27`, `go1.25` (deprecated), `ruby3.3` or `php8.4`.
        *     `handler` `INVALID`: use `file.export` for Node.js, Bun, Ruby and PHP, `module.function` for Python, or `main.Name` for Go.
        *     `memory_mib` `INVALID`: use 128, 256, 512, 1024 or 2048.
        *     `timeout_seconds` `INVALID`: use 1 to 900.
@@ -25383,7 +26895,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -25470,9 +26982,9 @@ export interface operations {
   revokeFunctionKey: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The function's id. */
@@ -25502,8 +27014,7 @@ export interface operations {
         };
       };
       /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
        *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
        */
       400: {
@@ -25865,7 +27376,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -25946,9 +27457,9 @@ export interface operations {
   deleteFunctionSecret: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The secret's name. */
@@ -26081,7 +27592,7 @@ export interface operations {
         max_event_age_seconds?: number;
       };
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -26403,7 +27914,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -26519,9 +28030,9 @@ export interface operations {
   deleteFunctionSchedule: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The function's id. */
@@ -26541,8 +28052,7 @@ export interface operations {
         content?: never;
       };
       /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
        *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
        */
       400: {
@@ -26598,7 +28108,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -26776,7 +28286,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -26864,7 +28374,10 @@ export interface operations {
   };
   listImages: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description `public` lists the catalogue, `private` your organization's custom images (refused with `CUSTOM_IMAGES_NOT_ENABLED` where they are not enabled), `all` (the default) both. Custom images have `visibility: private` and `owner: org`. */
+        visibility?: "all" | "public" | "private";
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -26890,6 +28403,340 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+      /** @description `INVALID_VISIBILITY`: `visibility` must be `all`, `public` or `private`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  createImage: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateImageRequest"];
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `CUSTOM_IMAGES_NOT_ENABLED`: custom images are not enabled for your organization yet. Contact support to request access.
+       *     `IMAGE_LIMIT_REACHED`: your organization holds its limit of custom images. Delete one you no longer need, or contact support.
+       *     `ACCOUNT_SUSPENDED`: the organization is suspended or owes money; nothing new that bills can be created until it is paid.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `RESOURCE_NOT_FOUND`: the source instance or snapshot is not in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `IMAGE_SOURCE_NOT_READY`: the server or snapshot is not ready to be imaged yet (still being created, or it changed). Wait for it to settle, then retry.
+       *     `IDEMPOTENCY_CONFLICT`: this Idempotency-Key was already used for a different request. Use a new key.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `VALIDATION_FAILED` with `errors[].field` `name`: `name` is required.
+       *     `INVALID_NAME`: `name` must be 1 to 64 characters with no leading or trailing spaces.
+       *     `INVALID_DESCRIPTION`: `description` must be at most 255 characters.
+       *     `IMAGE_SOURCE_REQUIRED`: `source` must name exactly one of `instance_id` or `snapshot_id`.
+       *     `IMAGE_SOURCE_NOT_STOPPED`: the source instance is running. Stop it first.
+       *     `IMAGE_SOURCE_NOT_BOOTABLE`: the snapshot is of a volume or database, not an instance's main disk.
+       *     `IMAGE_SOURCE_ENCRYPTED`: the source disk is encrypted, which cannot be made into an image.
+       *     `IMAGE_SOURCE_NOT_SUPPORTED`: Windows servers and copied servers cannot be imaged yet.
+       *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getImage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The image's id: `cimg_…` for a custom image, `img_…` for a catalogue image (read only). */
+        image_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The image. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Image"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `CUSTOM_IMAGES_NOT_ENABLED`: custom images are not enabled for your organization yet. Contact support to request access.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `IMAGE_NOT_FOUND`: no custom image with this id in your organization (another organization's image is not found either), or it is deleted. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  deleteImage: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+      };
+      path: {
+        /** @description The image's id: `cimg_…` for a custom image, `img_…` for a catalogue image (read only). */
+        image_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `CUSTOM_IMAGES_NOT_ENABLED`: custom images are not enabled for your organization yet. Contact support to request access.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `IMAGE_NOT_FOUND`: no custom image with this id in your organization (another organization's image is not found either), or it is deleted. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `IMAGE_STILL_CREATING`: the image is still being created. Delete it once it is available or has failed.
+       *     `IDEMPOTENCY_CONFLICT`: this Idempotency-Key was already used for a different request. Use a new key.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  updateImage: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The image's id: `cimg_…` for a custom image, `img_…` for a catalogue image (read only). */
+        image_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateImageRequest"];
+      };
+    };
+    responses: {
+      /** @description The image, updated. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Image"];
+        };
+      };
+      /** @description `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `CUSTOM_IMAGES_NOT_ENABLED`: custom images are not enabled for your organization yet. Contact support to request access.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `IMAGE_NOT_FOUND`: no custom image with this id in your organization (another organization's image is not found either), or it is deleted. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `INVALID_NAME`: `name` must be 1 to 64 characters with no leading or trailing spaces.
+       *     `INVALID_DESCRIPTION`: `description` must be at most 255 characters.
+       *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       429: components["responses"]["RateLimited"];
       503: components["responses"]["QuotaUnavailable"];
     };
@@ -26987,6 +28834,381 @@ export interface operations {
       503: components["responses"]["QuotaUnavailable"];
     };
   };
+  listApps: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The apps, in display order. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AppList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `APPS_NOT_ENABLED`: one-click apps are not enabled for your organization yet. Contact support to request access.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getApp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The app's slug, such as `wordpress`. */
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The app. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["App"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `APPS_NOT_ENABLED`: one-click apps are not enabled for your organization yet. Contact support to request access.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `APP_NOT_FOUND`: no app with this slug is available. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getInstanceApp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The instance's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The instance's app. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceApp"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `INSTANCE_APP_NOT_FOUND`: the instance was not created with a one-click app, or is not in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  revealInstanceAppCredentials: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The instance's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The administrator's login. Shown once. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AppCredentials"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN`: the key's member or its scope is not allowed to do this.
+       *     `APP_CREDENTIALS_NOT_FOR_AI_APPS`: an AI app's key cannot read a generated password. Show it in the console or with your own API key.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `INSTANCE_APP_NOT_FOUND`: the instance was not created with a one-click app, or is not in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `APP_CREDENTIALS_ALREADY_SHOWN`: the password was already shown (or was never shown within 7 days, or the app has none) and is no longer stored. Reset it inside the app; its guide says how. */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `APPS_UNAVAILABLE`: the password cannot be read on this deployment right now. Try again later. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  openInstanceAppAdmin: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The instance's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The instance's app, its admin page open. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceApp"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `INSTANCE_APP_NOT_FOUND`: the instance was not created with a one-click app, or is not in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `APP_ADMIN_ALREADY_OPEN`: the admin page already answers everyone, or the app never limits it.
+       *     `APP_FIREWALL_NOT_MANAGED`: the instance uses a firewall you chose; open the app's port in it yourself.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  addInstanceAppSubnetRules: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The instance's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Must be `true`: you confirm the rules admit traffic to every server in the subnet. */
+          acknowledge_subnet_wide: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description The instance's app, with `subnet_access` and `added_subnet_rule_ids` updated. The rules take a few seconds to apply. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceApp"];
+        };
+      };
+      /** @description `INVALID_REQUEST_BODY`: the body is not one JSON object. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description `FORBIDDEN`: you need `instances:Update` on the instance and `networks:Create`, and a key with `write` scope. `APPS_NOT_ENABLED`: one-click apps are not enabled for your organization. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `INSTANCE_APP_NOT_FOUND`: the instance was not created with a one-click app, or is not in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `APP_NOT_IN_VPC`: the instance is not in a VPC subnet; its own firewall already carries the app's ports.
+       *     `APP_SERVER_NOT_ACTIVE`: the instance is being deleted, failed or no longer exists.
+       *     `FIREWALL_RULES_NOT_SUPPORTED`: the subnet does not take firewall rules.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED` (field `acknowledge_subnet_wide`): send `true` once you have reviewed `required_subnet_rules`. `UNKNOWN_FIELD`: the body has a field this endpoint does not take. `RULE_NUMBER_TAKEN` (field `number`): other rules took the suggested numbers at the same moment twice in a row; call again. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
   listInstances: {
     parameters: {
       query?: {
@@ -27057,7 +29279,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -27109,8 +29331,26 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      403: components["responses"]["Forbidden"];
-      /** @description `RESOURCE_NOT_FOUND`: `ssh_key_id` is not one of your SSH keys. Check it with `GET /public/v1/ssh-keys`. */
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `CUSTOM_IMAGES_NOT_ENABLED`: `image_id` names a custom image (`cimg_…`), but custom images are not enabled for your organization yet. Contact support to request access, or launch from a catalogue image.
+       *     `APPS_NOT_ENABLED`: `app_slug` was sent, but one-click apps are not enabled for your organization yet. Contact support to request access, or create the instance without `app_slug`.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `RESOURCE_NOT_FOUND`: `ssh_key_id` is not one of your SSH keys. Check it with `GET /public/v1/ssh-keys`.
+       *     `IMAGE_NOT_FOUND`: `image_id` is not a custom image of your organization. Check it with `GET /public/v1/images?visibility=private`.
+       *     `APP_NOT_FOUND`: no app with the `app_slug` you sent is available. Pick one from `GET /public/v1/apps`.
+       */
       404: {
         headers: {
           [name: string]: unknown;
@@ -27129,6 +29369,7 @@ export interface operations {
        *     `ADDRESS_ROTATION_UNAVAILABLE`: `address_rotation` was set, but dynamic IPs are not available for this plan, image or location right now. Nothing was charged.
        *     `ADDRESS_ROTATION_NO_ADDRESS`: `address_rotation` was set, but no dynamic IP is free in this location right now. Nothing was charged; retry later, or leave out `address_rotation`.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
+       *     `IMAGE_NOT_AVAILABLE`: the custom image named by `image_id` is still being created, or it failed. Launch from it once its `status` is `available`.
        */
       409: {
         headers: {
@@ -27149,6 +29390,20 @@ export interface operations {
       };
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `user_data` `USER_DATA_TOO_LARGE`, `USER_DATA_UNRECOGNISED`, `USER_DATA_INVALID`, `USER_DATA_NOT_SUPPORTED_FOR_IMAGE` or `USER_DATA_UNAVAILABLE`: `user_data` was refused; `message` says why, never what it held.
+       *     `image_id` `IMAGE_REFERENCE_CONFLICT`: send `image_slug` or `image_id`, not both.
+       *     `image_id` `IMAGE_NOT_IN_REGION`: the custom image was made in another region. Create the instance in the image's region.
+       *     `plan_slug` `PLAN_TOO_SMALL_FOR_IMAGE` (disk): the plan's disk is smaller than the image's `min_disk_gb`. Pick a plan with at least that much disk.
+       *     `user_data` `APP_USER_DATA_CONFLICT`: `user_data` cannot be sent with `app_slug`, because the app's install script is the server's user data. Leave `user_data` out.
+       *     `image_slug` `APP_IMAGE_MISMATCH`: an app installs on its own image only (the app's `image_slug`), not on another image or an encrypted variant. Leave `image_slug` out, or send the app's image.
+       *     `plan_slug` `APP_PLAN_TOO_SMALL`: the plan is smaller than the app needs. Choose the app's `min_plan_slug` or a larger plan.
+       *     `app_settings.public_ip` `APP_PUBLIC_IP_NOT_IN_VPC`: `public_ip` applies only to an instance in a VPC subnet; outside a VPC every instance already has a public address. Leave it out, or send `subnet_id`.
+       *     `app_settings.admin_email` `APP_ADMIN_EMAIL_REQUIRED`: this app needs an admin email address. Send `app_settings.admin_email`.
+       *     `app_settings.admin_email` `INVALID_APP_ADMIN_EMAIL`: send a plain email address (letters, digits and `. _ % + -` before the `@`).
+       *     `app_settings.domain` `INVALID_APP_DOMAIN`: send a fully qualified host name, such as `app.example.com`.
+       *     `app_settings.domain` `APP_DOMAIN_NOT_SUPPORTED`: this app does not take a domain at install. Leave it out and set the domain in the app after install.
+       *     `app_settings.admin_access_cidr` `INVALID_APP_ADMIN_ACCESS_CIDR`: send a public IPv4 address or a range from `/16` to `/32`.
+       *     `app_settings.admin_access_cidr` `APP_ADMIN_ACCESS_REQUIRED`: this app's admin page opens only to your address until you open it to everyone, and your address could not be determined from the request. Send `app_settings.admin_access_cidr` with your public IPv4 address.
        *     `name` `REQUIRED` or `NAME_TOO_LONG`: send a name of 1 to 255 characters.
        *     `ssh_key_id` `REQUIRED`: no SSH key was sent for a Linux image. Send the id of one of your SSH keys (`GET /public/v1/ssh-keys`): Linux images have no password login.
        *     `admin_password` `REQUIRED`: a Windows image needs the `Administrator` password you choose.
@@ -27184,6 +29439,7 @@ export interface operations {
        *     `BILLING_UNAVAILABLE`: billing is not answering right now. Wait a few seconds, then retry.
        *     `PROVISIONING_UNAVAILABLE`: the provisioning service is temporarily unavailable. Wait a few seconds, then retry with the same `Idempotency-Key`.
        *     `WINDOWS_UNAVAILABLE`: Windows instances are not available right now. Try again shortly.
+       *     `APPS_UNAVAILABLE`: one-click apps cannot be installed right now. Nothing was ordered. Try again later, or create the instance without `app_slug`.
        */
       503: {
         headers: {
@@ -27242,9 +29498,9 @@ export interface operations {
   deleteInstance: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -27271,10 +29527,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -27337,7 +29590,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -27420,7 +29673,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -27717,7 +29970,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -27809,7 +30062,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -27890,7 +30143,9 @@ export interface operations {
         };
       };
       /**
-       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       * @description `USER_DATA_TOO_LARGE` / `USER_DATA_UNRECOGNISED` / `USER_DATA_INVALID` / `USER_DATA_NOT_SUPPORTED_FOR_IMAGE`: `user_data` was refused (an encrypted instance takes none on a rebuild).
+       *     `IMAGE_REFERENCE_CONFLICT`, `IMAGE_NOT_IN_REGION`, `PLAN_TOO_SMALL_FOR_IMAGE`: as for *Create an instance*.
+       *     `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `image_slug` `IMAGE_NOT_FOUND`: no active image has this slug. Pick one from `GET /public/v1/images`.
        *     `image_slug` `IMAGE_NOT_AVAILABLE_IN_ZONE`: the image does not run in this instance's zone. Pick an image whose `zones` include it.
        *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
@@ -27922,7 +30177,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28033,7 +30288,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28144,7 +30399,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28255,7 +30510,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28370,7 +30625,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28483,7 +30738,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28572,9 +30827,9 @@ export interface operations {
   detachInstancePrivateNetwork: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -28601,10 +30856,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -28716,7 +30968,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -28850,9 +31102,9 @@ export interface operations {
   deleteInstanceAddressRotation: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -28879,10 +31131,7 @@ export interface operations {
           "application/json": components["schemas"]["AddressRotation"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -28921,7 +31170,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -29069,7 +31318,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -29233,7 +31482,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -29344,7 +31593,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -29484,9 +31733,9 @@ export interface operations {
   revokeSSHAccess: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -29515,10 +31764,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -29578,7 +31824,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -29670,7 +31916,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -29983,7 +32229,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -30169,9 +32415,9 @@ export interface operations {
   deleteNetwork: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -30198,10 +32444,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -30331,7 +32574,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -30573,6 +32816,49 @@ export interface operations {
       503: components["responses"]["QuotaUnavailable"];
     };
   };
+  getIpPreset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The preset's name: `cloudflare`. */
+        preset: "cloudflare";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The preset. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IpPreset"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `IP_PRESET_NOT_FOUND`: there is no preset with that name. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+    };
+  };
   listLoadBalancers: {
     parameters: {
       query?: {
@@ -30639,7 +32925,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -30720,7 +33006,13 @@ export interface operations {
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `name`, `public_ip_id`, `subnet_id` or `public_port` `REQUIRED`: send them.
-       *     `public_port` `INVALID_LOAD_BALANCER`: `name` 1 to 63 characters, `algorithm` `roundrobin`, `leastconn` or `source`, ports 1 to 65535, and at most 20 IPv4 CIDRs in `cidr_list`.
+       *     `name` `INVALID_NAME`: 1 to 63 characters, with no space at the start or end.
+       *     `algorithm` `INVALID_ALGORITHM`: `roundrobin`, `leastconn` or `source`.
+       *     `public_port` or `private_port` `INVALID_PORT`: 1 to 65535.
+       *     `cidr_list` `TOO_MANY_CIDRS`: at most 20 IPv4 CIDRs (blank and repeated entries are not counted).
+       *     `cidr_list` `IPV6_NOT_SUPPORTED`: an entry is an IPv6 address or block; the allow-list takes IPv4 only. One error per entry.
+       *     `cidr_list` `INVALID_CIDR`: an entry is not an IPv4 CIDR such as `203.0.113.0/24` (use `/32` for one address). One error per entry.
+       *     Every invalid field is listed at once. `VALIDATION_FAILED` with no `errors` entry: the platform refused the name, algorithm, ports or allow-list without naming the field; check each against the rules above.
        *     `subnet_id` `SUBNET_NOT_IN_NETWORK`: the subnet is not in the public IP's private network.
        *     `instance_ids` `INSTANCE_NOT_IN_SUBNET`: every instance must be in the load balancer's subnet.
        *     `instance_ids` `TOO_MANY`: at most 50 instances.
@@ -30808,9 +33100,9 @@ export interface operations {
   deleteLoadBalancer: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The load balancer's id (`lb_…`). */
@@ -30837,10 +33129,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -30891,7 +33180,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -30974,7 +33263,8 @@ export interface operations {
       };
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
-       *     `public_port` `INVALID_LOAD_BALANCER`: `name` 1 to 63 characters and `algorithm` `roundrobin`, `leastconn` or `source`.
+       *     `name` `INVALID_NAME`: 1 to 63 characters, with no space at the start or end.
+       *     `algorithm` `INVALID_ALGORITHM`: `roundrobin`, `leastconn` or `source`.
        *     `instance_ids` `INSTANCE_NOT_IN_SUBNET`: every instance must be in the load balancer's subnet.
        *     `instance_ids` `TOO_MANY`: at most 50 instances.
        *     `certificate_id` `CERTIFICATE_REQUIRED`: an `https` listener always has a certificate; send another id instead of an empty one.
@@ -31008,12 +33298,223 @@ export interface operations {
       };
     };
   };
-  deletePortForwardingRule: {
+  setLoadBalancerSecurity: {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The load balancer's id (`lb_…`). */
+        load_balancer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoadBalancerSecurity"];
+      };
+    };
+    responses: {
+      /** @description Accepted. Follow `operation_id` until it finishes. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /**
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN` or `ACCESS_DENIED`: this key or member may not change this load balancer's security.
+       *     `LOAD_BALANCER_SECURITY_NOT_ENABLED`: load balancer security is not enabled for your organization yet. Contact support.
+       *     `ACCOUNT_SUSPENDED`: the account is suspended or past due; turning the WAF on starts a charge.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `RESOURCE_NOT_FOUND`: no load balancer with this id in your organization. Check the id.
+       *     `NOT_FOUND`: load balancer security is not offered on this platform yet.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `LOAD_BALANCER_NOT_CHANGEABLE`: the load balancer is being deleted or has failed.
+       *     `LOAD_BALANCER_NOT_READY`: the load balancer is still being created. Change it once its status is `active`.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. Send a smaller request. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` (such as `security.rate_limits[0].path_prefix`) and its `code`: `INVALID_WAF_MODE`, `INVALID_PARANOIA_LEVEL`, `INVALID_BODY_INSPECT_LIMIT`, `TOO_MANY_RULE_IDS`, `INVALID_RULE_ID`, `TOO_MANY_EXCLUSIONS`, `INVALID_PATH_PREFIX`, `INVALID_RULE_IDS`, `TOO_MANY_RATE_LIMITS`, `INVALID_RATE_LIMIT`, `INVALID_RATE_LIMIT_WINDOW`, `INVALID_RATE_LIMIT_KEY`, `INVALID_RATE_LIMIT_ACTION`, `INVALID_CIDR`, `TOO_MANY_CIDRS`, `INVALID_COUNTRY`, `TOO_MANY_COUNTRIES`, `GEO_BOTH_LISTS`, `GEO_NEEDS_WAF`, `INVALID_TRUSTED_PROXY_PRESET`, `INVALID_TRUSTED_PROXY_HEADER`, `INVALID_CIDR_PRESET`, `UNKNOWN_FIELD`.
+       *     `security` `LOAD_BALANCER_SECURITY_NOT_SUPPORTED`: security needs an `https` appliance load balancer.
+       *     `security.waf.mode` `LOAD_BALANCER_WAF_APPLIANCE_TOO_SMALL`: WAF needs an appliance of at least 2 vCPUs built for WAF; create a new load balancer with WAF on.
+       *     `security.geo` `LOAD_BALANCER_GEO_TOO_LARGE`: the selected countries have more than 150,000 address ranges.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `SECURITY_DATA_UNAVAILABLE`: the Cloudflare ranges or country data these settings use are not available right now. Retry after `Retry-After` seconds.
+       *     `PROVISIONING_UNAVAILABLE`: the platform is temporarily unavailable and nothing was changed.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listLoadBalancerWafEvents: {
+    parameters: {
+      query?: {
+        /** @description Events per page, 1 to 200; 50 when left out. */
+        limit?: number;
+        /** @description The `next_cursor` of the previous page, with the same filters. */
+        cursor?: string;
+        /** @description Only `blocked` or only `detected` events. */
+        action?: "blocked" | "detected";
+        /** @description Only this rule's matches, such as `942100`. */
+        rule_id?: number;
+        /** @description Only this visitor's address (IPv4 or IPv6). */
+        client_ip?: string;
+        /** @description Only events at or after this RFC 3339 time. */
+        since?: string;
+        /** @description Only events before this RFC 3339 time. */
+        until?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The load balancer's id (`lb_…`). */
+        load_balancer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of events. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WafEventList"];
+        };
+      };
+      /** @description `INVALID_CURSOR`: the cursor is not valid for this list and these filters. Start again without a cursor. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `FORBIDDEN` or `ACCESS_DENIED`: this key or member may not read this load balancer's WAF events.
+       *     `LOAD_BALANCER_SECURITY_NOT_ENABLED`: load balancer security is not enabled for your organization yet.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `RESOURCE_NOT_FOUND`: no load balancer with this id in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `VALIDATION_FAILED`: a filter is invalid: `limit` `INVALID_LIMIT`, `action` `INVALID_ACTION`, `rule_id` `INVALID_RULE_ID`, `client_ip` `INVALID_IP`, `since`/`until` `INVALID_TIME`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+    };
+  };
+  deletePortForwardingRule: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The rule's id (`aclr_...` for a firewall rule, `pfr_...` for a port forwarding rule). */
@@ -31040,10 +33541,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -31156,8 +33654,14 @@ export interface operations {
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
        *     `currency` `UNSUPPORTED_CURRENCY`: use `NGN` or `USD`.
        *     `machines` `TOO_MANY_MACHINES`: at most 50 machine lines.
-       *     `machines` `INVALID_MACHINE`: each machine needs a `plan_slug`, a `quantity` above 0 and 0 to 730 `running_hours`.
-       *     `placement` `INVALID_PLACEMENT`: use `standard` or `vpc`.
+       *     `machines` `TOO_MANY_LINES`: machines, databases, load balancers and Kubernetes clusters together are at most 50 lines.
+       *     `machines` `NOTHING_TO_PRICE`: select at least one line.
+       *     `machines[i]` `INVALID_MACHINE`: each machine needs a `plan_slug`, a `quantity` above 0, 0 to 730 `running_hours` and a `placement` of `standard` or `vpc`.
+       *     `databases`, `load_balancers`, `kubernetes_clusters` `TOO_MANY_LINES`: at most 20, 10 and 10 lines.
+       *     `databases[i]` `INVALID_DATABASE`: a `plan_slug`, `quantity` 1 to 10000, 0 to 730 `running_hours`, `storage_gb` 0 to 65536.
+       *     `load_balancers[i]` `INVALID_LOAD_BALANCER`: `kind` `appliance` or `vpc`, `count` 1 to 10000.
+       *     `kubernetes_clusters[i]` `INVALID_CLUSTER`: a `node_plan_slug`, `node_count` 1 to 100, 0 to 730 `running_hours`.
+       *     `extra_storage_gb`, `network_count`, `snapshot_gb`, `public_ip_count`, `dns_zone_count`, `object_storage`, `functions` `INVALID_QUANTITY`: not negative and within range (`dns_zone_count` at most 25).
        *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
        */
       422: {
@@ -31168,6 +33672,38 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getRateCard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The price list. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RateCard"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
       429: components["responses"]["RateLimited"];
       503: components["responses"]["QuotaUnavailable"];
     };
@@ -31219,7 +33755,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -31434,9 +33970,9 @@ export interface operations {
   deletePublicIP: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -31463,10 +33999,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -31531,7 +34064,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -31632,7 +34165,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -31774,7 +34307,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32060,7 +34593,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -32236,9 +34769,9 @@ export interface operations {
   deleteKubernetesCluster: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The cluster's id (`k8s_…`). */
@@ -32265,10 +34798,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -32320,7 +34850,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32440,7 +34970,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32552,7 +35082,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32664,7 +35194,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32776,7 +35306,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32863,7 +35393,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -32950,7 +35480,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33208,7 +35738,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33352,7 +35882,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33444,7 +35974,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33559,7 +36089,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33637,9 +36167,9 @@ export interface operations {
   deleteKubernetesNodePool: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The cluster's id (`k8s_…`). */
@@ -33705,7 +36235,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33830,7 +36360,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -33902,7 +36432,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -34037,7 +36567,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -34180,9 +36710,9 @@ export interface operations {
   deleteSecurityGroup: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -34209,10 +36739,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -34274,7 +36801,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -34542,9 +37069,9 @@ export interface operations {
   deleteSnapshot: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -34571,10 +37098,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -34634,7 +37158,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -34839,7 +37363,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -34969,9 +37493,9 @@ export interface operations {
   deleteSSHKey: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -34996,10 +37520,7 @@ export interface operations {
         };
         content?: never;
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -35070,9 +37591,9 @@ export interface operations {
   deleteSubnet: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -35099,10 +37620,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -35220,7 +37738,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -35585,7 +38103,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -35736,9 +38254,9 @@ export interface operations {
   deleteVolume: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The resource's id. */
@@ -35765,10 +38283,7 @@ export interface operations {
           "application/json": components["schemas"]["Accepted"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -35828,7 +38343,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -35939,7 +38454,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -36030,7 +38545,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -36188,7 +38703,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -36331,7 +38846,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -36495,7 +39010,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -36737,7 +39252,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -36903,9 +39418,9 @@ export interface operations {
   deleteWebhook: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The webhook's id (`whk_…`). */
@@ -36930,10 +39445,7 @@ export interface operations {
         };
         content?: never;
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -36975,7 +39487,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -37086,7 +39598,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -37168,7 +39680,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -37386,7 +39898,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -37517,7 +40029,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -37641,9 +40153,9 @@ export interface operations {
   deleteCloudConnection: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         connection_id: string;
@@ -37697,7 +40209,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -37831,7 +40343,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -37999,7 +40511,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -38132,9 +40644,9 @@ export interface operations {
   deleteMigration: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         migration_id: string;
@@ -38188,7 +40700,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -38268,7 +40780,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -38456,7 +40968,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -38579,7 +41091,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -38721,7 +41233,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -38787,7 +41299,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -38902,7 +41414,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -38959,9 +41471,9 @@ export interface operations {
   revokeCloudAgent: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         connection_id: string;
@@ -39018,7 +41530,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39145,7 +41657,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39279,7 +41791,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39347,7 +41859,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39399,7 +41911,10 @@ export interface operations {
         };
       };
       413: components["responses"]["PayloadTooLarge"];
-      /** @description `VALIDATION_FAILED`: `item_key` names no item (`UNKNOWN_ITEM`) or not a database (`NOT_A_DATABASE`); `destination_database_id` names no database (`DATABASE_NOT_FOUND`) or one with another engine (`ENGINE_MISMATCH`); or `source_ref`, `target_database` or `mode` is invalid. */
+      /**
+       * @description `VALIDATION_FAILED`: `item_key` names no item (`UNKNOWN_ITEM`) or not a database (`NOT_A_DATABASE`); `destination_database_id` names no database (`DATABASE_NOT_FOUND`) or one with another engine (`ENGINE_MISMATCH`); or `source_ref`, `target_database` or `mode` is invalid.
+       *     `ENGINE_FEATURE_UNSUPPORTED`: the destination is a Valkey database, which takes no imports.
+       */
       422: {
         headers: {
           [name: string]: unknown;
@@ -39527,7 +42042,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39594,7 +42109,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39661,7 +42176,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39728,7 +42243,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -39795,7 +42310,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40018,7 +42533,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40098,7 +42613,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40164,7 +42679,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40231,7 +42746,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40311,7 +42826,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40433,7 +42948,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40551,7 +43066,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -40717,7 +43232,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -40981,9 +43496,9 @@ export interface operations {
   deleteGoal: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The goal's id (`goal_…`). */
@@ -41008,10 +43523,7 @@ export interface operations {
         };
         content?: never;
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -41075,7 +43587,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -41385,7 +43897,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
         /** @description The version you read; the change is refused with `412 VERSION_CONFLICT` if it is not the current one. */
         "If-Match"?: number;
@@ -41560,7 +44072,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -41731,9 +44243,9 @@ export interface operations {
   deleteIamTeam: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         team_id: string;
@@ -41757,7 +44269,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`: send one `Idempotency-Key` of at most 255 characters with every write. */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value, or leave it out. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -41811,7 +44323,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -42006,7 +44518,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -42090,9 +44602,9 @@ export interface operations {
   removeIamTeamMember: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         team_id: string;
@@ -42117,7 +44629,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`: send one `Idempotency-Key` of at most 255 characters with every write. */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value, or leave it out. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -42474,7 +44986,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -42647,7 +45159,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
         /** @description The version you read; the change is refused with `412 VERSION_CONFLICT` if it is not the current one. */
         "If-Match"?: number;
@@ -42773,9 +45285,9 @@ export interface operations {
   deleteIamPolicy: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description A policy id, `pol_…` or `pol_pantech_<name>`. */
@@ -42800,7 +45312,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`: send one `Idempotency-Key` of at most 255 characters with every write. */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value, or leave it out. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -42930,7 +45442,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -43053,9 +45565,9 @@ export interface operations {
   detachIamPolicy: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description A policy id, `pol_…` or `pol_pantech_<name>`. */
@@ -43082,7 +45594,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`: send one `Idempotency-Key` of at most 255 characters with every write. */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value, or leave it out. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -43200,7 +45712,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -43383,7 +45895,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -43561,9 +46073,9 @@ export interface operations {
   deleteRegistryRepository: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The repository's id (`crr_…`). */
@@ -43590,10 +46102,7 @@ export interface operations {
           "application/json": components["schemas"]["RegistryRepository"];
         };
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -43653,7 +46162,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -43919,9 +46428,9 @@ export interface operations {
   deleteRegistryTag: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The repository's id (`crr_…`). */
@@ -43948,10 +46457,7 @@ export interface operations {
         };
         content?: never;
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -44086,7 +46592,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -44190,9 +46696,9 @@ export interface operations {
   deleteRegistryToken: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The registry token's id (`prt_…`). */
@@ -44217,10 +46723,7 @@ export interface operations {
         };
         content?: never;
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -44350,7 +46853,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -44479,7 +46982,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -44666,9 +47169,9 @@ export interface operations {
   deleteCertificate: {
     parameters: {
       query?: never;
-      header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
       };
       path: {
         /** @description The certificate's id (`cert_…`). */
@@ -44693,10 +47196,7 @@ export interface operations {
         };
         content?: never;
       };
-      /**
-       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
-       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
-       */
+      /** @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -44763,7 +47263,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -44884,7 +47384,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -44982,7 +47482,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45107,7 +47607,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45207,7 +47707,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45333,7 +47833,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45557,7 +48057,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45625,7 +48125,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45693,7 +48193,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and DELETE. */
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
         "Idempotency-Key": components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -45755,6 +48255,1066 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+    };
+  };
+  listTunnels: {
+    parameters: {
+      query?: {
+        /** @description Items per page, 1 to 100. Defaults to 50. */
+        limit?: components["parameters"]["Limit"];
+        /** @description The previous page's `next_cursor`, to get the next page. Leave out for the first page; keep the other parameters the same. */
+        cursor?: components["parameters"]["Cursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Tunnels. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelList"];
+        };
+      };
+      /** @description `INVALID_CURSOR`: the cursor is not one this list issued. Start again without it. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  createTunnel: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTunnelRequest"];
+      };
+    };
+    responses: {
+      /** @description The tunnel. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Tunnel"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `TUNNELS_NOT_ENABLED`: Pantech Tunnel is not available to this organization yet (a preview, enabled on request).
+       *     `TUNNEL_LIMIT_REACHED`: the organization holds its maximum number of tunnels.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_NAME_TAKEN`: another tunnel has this name, or it is still held. Choose another.
+       *     `ACCOUNT_SUSPENDED`: the account is suspended or past due.
+       *     `ACCOUNT_NOT_ACTIVE`: a second tunnel needs billing set up.
+       *     `IDEMPOTENCY_CONFLICT`: this key was used for a different tunnel.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `TUNNEL_NAME_INVALID`: the name breaks the naming rules.
+       *     `TUNNEL_NAME_BLOCKED`: the name is reserved or contains a blocked word.
+       *     `VALIDATION_FAILED`: a field is invalid; `errors` names it.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getTunnel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The tunnel. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Tunnel"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  deleteTunnel: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+      };
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  updateTunnel: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateTunnelRequest"];
+      };
+    };
+    responses: {
+      /** @description The tunnel. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Tunnel"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description `VALIDATION_FAILED`: `description` is required and at most 255 characters. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  listTunnelDomains: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Custom domains. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelCustomDomainList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  addTunnelDomain: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddTunnelDomainRequest"];
+      };
+    };
+    responses: {
+      /** @description The custom domain. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelCustomDomain"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `TUNNELS_NOT_ENABLED`: Pantech Tunnel is not available to this organization yet (a preview, enabled on request).
+       *     `TUNNEL_DOMAIN_LIMIT_REACHED`: the tunnel has 5 custom domains.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_DOMAIN_TAKEN`: the host name is on another tunnel.
+       *     `TUNNEL_TAKEN_DOWN`: the tunnel was taken down.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `TUNNEL_DOMAIN_INVALID`: not a host name of at least three labels, or under a Pantech domain.
+       *     `TUNNEL_DOMAIN_CERTIFICATE_INVALID`: the certificate is not issued, not this organization's, or does not cover the host name.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  removeTunnelDomain: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+      };
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+        /** @description The custom domain's id, `tud_…`. */
+        tunnel_domain_id: components["parameters"]["TunnelDomainID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_DOMAIN_NOT_FOUND`: no such custom domain on this tunnel.
+       *     `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  updateTunnelDomain: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+        /** @description The custom domain's id, `tud_…`. */
+        tunnel_domain_id: components["parameters"]["TunnelDomainID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateTunnelDomainRequest"];
+      };
+    };
+    responses: {
+      /** @description The custom domain. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelCustomDomain"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_DOMAIN_NOT_FOUND`: no such custom domain on this tunnel.
+       *     `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `TUNNEL_DOMAIN_CERTIFICATE_INVALID`: the certificate is not issued, not this organization's, or does not cover the host name.
+       *     `VALIDATION_FAILED`: `certificate_id` is required (a certificate id, or null).
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  verifyTunnelDomain: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The tunnel's id, `tun_…`. */
+        tunnel_id: components["parameters"]["TunnelID"];
+        /** @description The custom domain's id, `tud_…`. */
+        tunnel_domain_id: components["parameters"]["TunnelDomainID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The custom domain. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelCustomDomain"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_DOMAIN_NOT_FOUND`: no such custom domain on this tunnel.
+       *     `TUNNEL_NOT_FOUND`: no tunnel with this id exists in the organization.
+       */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_DOMAIN_NOT_VERIFIED`: a record was not found yet; `errors` names `cname` and/or `txt`.
+       *     `TUNNEL_DOMAIN_TAKEN`: the host name is verified on another tunnel, so this domain cannot serve it. Remove this domain, or remove the name from the other tunnel first.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `SERVICE_UNAVAILABLE`: DNS could not be checked just now, or request quota storage is unavailable. Try again in a minute. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listTunnelCredentials: {
+    parameters: {
+      query?: {
+        /** @description Items per page, 1 to 100. Defaults to 50. */
+        limit?: components["parameters"]["Limit"];
+        /** @description The previous page's `next_cursor`, to get the next page. Leave out for the first page; keep the other parameters the same. */
+        cursor?: components["parameters"]["Cursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Credentials. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelCredentialList"];
+        };
+      };
+      /** @description `INVALID_CURSOR`: the cursor is not one this list issued. Start again without it. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  createTunnelCredential: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTunnelCredentialRequest"];
+      };
+    };
+    responses: {
+      /** @description The credential, with its secret or login code. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedTunnelCredential"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `TUNNELS_NOT_ENABLED`: Pantech Tunnel is not available to this organization yet (a preview, enabled on request).
+       *     `TUNNEL_CREDENTIAL_LIMIT_REACHED`: the organization holds its maximum number of credentials.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `TUNNEL_CREDENTIAL_REPLAYED`: this Idempotency-Key already created a credential.
+       *     `ACCOUNT_SUSPENDED`: the account is suspended or past due.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description `VALIDATION_FAILED`: `name` must be 1 to 64 printable characters. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  revokeTunnelCredential: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+      };
+      path: {
+        /** @description The credential's id, `tuc_…`. */
+        tunnel_credential_id: components["parameters"]["TunnelCredentialID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Revoked. */
+      204: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `TUNNEL_CREDENTIAL_NOT_FOUND`: no such credential in this organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
+  getTunnelSummary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The summary. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TunnelSummary"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: an access policy of the organization does not allow this. Ask an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
     };
   };
 }

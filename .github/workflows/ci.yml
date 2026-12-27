@@ -30,7 +30,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+      # The SDK supports Node.js 18+, but the test runner's toolchain needs
+      # Node.js 20.19+. Node 18 builds the package and smoke tests what ships.
+      - name: Unit tests
+        if: matrix.node != 18
+        run: npm test
       - run: npm run build
       - name: Smoke test the built package
         run: node test/smoke.mjs
