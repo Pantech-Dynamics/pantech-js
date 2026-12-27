@@ -19,6 +19,18 @@ cloud.
 npm install @pantechdynamic/sdk
 ```
 
+### Supported runtimes
+
+| Runtime | Versions | How CI checks it |
+| --- | --- | --- |
+| Node.js | 18, 20, 22 and newer | Type check, lint, build and a smoke test of the built package on 18, 20 and 22; the unit tests on 20 and 22 |
+| Bun | 1.x | Smoke test of the built package |
+| Deno | 2.x | Smoke test of the built package |
+
+The package itself needs only the global `fetch` (Node.js 18+). Webhook verification also needs Web Crypto,
+which Node.js 18 provides behind `--experimental-global-webcrypto`. Node.js 18 has reached its end of life
+upstream, so plan to move to 20 or newer; the SDK keeps working on 18 until a major version says otherwise.
+
 ## Quickstart
 
 Create an API key in the console under **Organization › API keys**, then:

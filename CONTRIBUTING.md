@@ -7,7 +7,9 @@ Bug reports, fixes and improvements are all welcome. Please read the
 
 ## Development setup
 
-You need Node.js 18 or newer (22 is used in CI).
+You need Node.js 20.19 or newer to run the tests (the test runner's toolchain does not run on Node.js 18);
+22 is the version used for releases. The published package still supports Node.js 18: CI builds it on 18, 20
+and 22 and smoke tests the result, and runs the unit tests on 20 and 22.
 
 ```sh
 git clone https://github.com/Pantech-Dynamics/pantech-js
