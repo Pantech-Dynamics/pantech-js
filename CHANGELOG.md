@@ -6,6 +6,8 @@ until then.
 
 ## Unreleased
 
+- Functions: `runtime` accepts `"go1.27"` (Go 1.27); `"go1.25"` is deprecated but still deploys. `FunctionVersion.runtime_notice` carries the API's notice on a version whose runtime is deprecated.
+
 ## 0.17.0 (2026-12-27)
 
 ### Security

@@ -9913,7 +9913,7 @@ export interface components {
     /** @description A deploy of one inline file, or of new settings for the serving code (`reuse_code`). */
     DeployFunctionRequest: {
       /**
-       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.27 (and Go 1.25, deprecated: it still builds and runs; move to `go1.27`), Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
       runtime:
@@ -9924,6 +9924,7 @@ export interface components {
         | "python3.14"
         | "bun1.3"
         | "go1.25"
+        | "go1.27"
         | "ruby3.3"
         | "php8.4";
       /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
@@ -9949,7 +9950,7 @@ export interface components {
     };
     DeployFunctionSettings: {
       /**
-       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.27 (and Go 1.25, deprecated: it still builds and runs; move to `go1.27`), Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
       runtime:
@@ -9960,6 +9961,7 @@ export interface components {
         | "python3.14"
         | "bun1.3"
         | "go1.25"
+        | "go1.27"
         | "ruby3.3"
         | "php8.4";
       /** @description What to call: `file.export` for Node.js, Bun, Ruby and PHP (default `index.handler`, Ruby `handler.handler`), `module.function` for Python (default `main.handler`), or `main.Name` for Go, an exported function of package main (default `main.Handler`). */
@@ -10449,7 +10451,7 @@ export interface components {
       /** @description 1 for the first deploy, then 2, 3, … */
       number: number;
       /**
-       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.25, Ruby 3.3, PHP 8.4.
+       * @description The language runtime and version. Node.js 22 and 24, Python 3.12 to 3.14, Bun 1.3 (JavaScript and TypeScript), Go 1.27 (and Go 1.25, deprecated: it still builds and runs; move to `go1.27`), Ruby 3.3, PHP 8.4.
        * @enum {string}
        */
       runtime:
@@ -10460,6 +10462,7 @@ export interface components {
         | "python3.14"
         | "bun1.3"
         | "go1.25"
+        | "go1.27"
         | "ruby3.3"
         | "php8.4";
       /** @description What is called on each request. */
@@ -10491,6 +10494,8 @@ export interface components {
        * @description When its build finished; null while building.
        */
       finished_at: string | null;
+      /** @description Set when the version's runtime is deprecated: deploys to it keep working, and this says which runtime to move to. Null otherwise. */
+      runtime_notice: string | null;
     };
     /** @description One call of a function, without its lines. */
     FunctionInvocationSummary: {
@@ -26806,7 +26811,7 @@ export interface operations {
       };
       /**
        * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
-       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3`, `go1.25`, `ruby3.3` or `php8.4`.
+       *     `runtime` `REQUIRED` or `INVALID`: use `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3`, `go1.27`, `go1.25` (deprecated), `ruby3.3` or `php8.4`.
        *     `handler` `INVALID`: use `file.export` for Node.js, Bun, Ruby and PHP, `module.function` for Python, or `main.Name` for Go.
        *     `memory_mib` `INVALID`: use 128, 256, 512, 1024 or 2048.
        *     `timeout_seconds` `INVALID`: use 1 to 900.

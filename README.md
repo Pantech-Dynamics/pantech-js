@@ -526,7 +526,7 @@ await client.functions.deploy(fn.id, {
 });
 // Or a zip of a folder, with its dependencies installed at build (package.json,
 // requirements.txt, go.mod, Gemfile or composer.json):
-// await client.functions.deployZip(fn.id, { runtime: "go1.25" }, await readFile("fn.zip"));
+// await client.functions.deployZip(fn.id, { runtime: "go1.27" }, await readFile("fn.zip"));
 
 const result = await client.functions.invoke(fn.id, { query: { name: "Ada" } });
 // Or hand it work to run later, retried if the handler fails:
@@ -538,7 +538,8 @@ await client.functions.schedules.create(fn.id, { expression: "0 6 * * *", time_z
 ```
 
 Runtimes: `nodejs22`, `nodejs24`, `python3.12`, `python3.13`, `python3.14`, `bun1.3` (TypeScript and
-JavaScript), `go1.25`, `ruby3.3` and `php8.4`. The `runtime` field is typed with all nine.
+JavaScript), `go1.27`, `ruby3.3` and `php8.4`, plus `go1.25`, which still deploys but is deprecated
+(a version on it carries `runtime_notice` saying to move to `go1.27`). The `runtime` field is typed with all ten.
 
 Once `versions.list` shows the version `ready`, `fn.url` answers. See the
 [guide](https://docs.pantechdynamics.com/compute/serverless-functions).
