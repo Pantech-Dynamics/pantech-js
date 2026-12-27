@@ -15,8 +15,9 @@ export interface IfMatchOptions extends RequestOptions {
 
 /**
  * Response fields that are secrets: a registry or tunnel credential's
- * `secret`, a tunnel credential's `enrollment_code` and the `login_command`
- * that contains it, an exported `private_key_pem`, an object storage key's
+ * `secret`, a tunnel credential's `enrollment_code` and its `login_command`
+ * (which carries the one-time code for an enrollment; for a secret it never
+ * carries the secret, but stays hidden anyway), an exported `private_key_pem`, an object storage key's
  * `secret_access_key`, a one-click app's or a database's generated `password`,
  * a temporary database login's `token`, a function key's `key`, and `user_data`.
  */

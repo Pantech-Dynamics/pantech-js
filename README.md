@@ -85,7 +85,7 @@ server cannot exhaust your memory. A custom `fetch` receives `redirect: "manual"
 |---|---|
 | Account | `me.get()`, `me.revoke()` |
 | Catalogue | `regions.list()`, `plans.list({ placement })`, `images.list({ visibility })`, `images.get/create/update/delete` (custom images), `apps.list/get` (one-click apps), `diskOfferings.list({ currency })`, `diskOfferings.quote(slug, { size_gb, currency })`, `databaseEngines.list()`, `kubernetesVersions.list()`, `pricing.estimate({...})`, `pricing.rateCard()`, `ipPresets.get(name)` |
-| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.app.get/revealCredentials/openAdmin`, `instances.access(id)`, `instances.sizing(id)`, `instances.activity(id)`, `instanceOrders.wait(order)` |
+| Instances | `instances.list/listAll/create/get/delete/start/stop/reboot/rebuild/rename/resize/restore/…`, `instances.snapshots.*`, `instances.sshAccess.*`, `instances.dynamicIp.*`, `instances.app.get/revealCredentials/openAdmin/addSubnetRules`, `instances.access(id)`, `instances.sizing(id)`, `instances.activity(id)`, `instanceOrders.wait(order)` |
 | Networks | `networks.*`, `networks.subnets.list(networkId)`, `networks.firewallRules.create(subnetId, {...})` |
 | Public IPs | `publicIps.*`, `publicIps.portForwardingRules.*` |
 | Load balancers | `loadBalancers.*`, `loadBalancers.setSecurity(id, {...})`, `loadBalancers.listWafEvents(id)` / `listAllWafEvents(id)` |
@@ -634,6 +634,38 @@ if (installed.password_available) {
 App settings that do not fit come back as a `422 VALIDATION_FAILED` whose `errors` entry names the
 field and code, e.g. `plan_slug` `APP_PLAN_TOO_SMALL`; `APP_ERROR_CODES` lists them all.
 
+### Apps in a VPC subnet
+
+Outside a VPC the instance gets a firewall of its own that opens only the app's ports. In a VPC
+subnet the firewall rules belong to the subnet, and **a subnet rule admits traffic to every server
+in the subnet**, not only the app's. So Pantech never changes them by itself (`firewall_managed` is
+`false`), and the app is not reachable from the internet until the rules exist, even with
+`app_settings.public_ip`. `instances.app.get` lists what the app needs in `required_subnet_rules`
+(each with `present` and a suggested free `number`), and `subnet_access` is
+`configured_by_customer` once they are all in place.
+
+Safest first: put the app in a subnet of its own; add narrower rules yourself with
+`client.networks.firewallRules.create`; or, once you have reviewed the rules and accept that they
+also apply to the other servers in the subnet, let Pantech add exactly the missing ones:
+
+```ts
+const app = await client.instances.app.get(instanceId);
+for (const r of app.required_subnet_rules ?? []) {
+  if (!r.present) console.log(`will add: ${r.protocol} ${r.port_start}-${r.port_end} from ${r.source} (${r.purpose})`);
+}
+// Must be true; anything else is 422 SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED.
+const updated = await client.instances.app.addSubnetRules(instanceId, { acknowledge_subnet_wide: true });
+console.log(updated.subnet_access, updated.added_subnet_rule_ids);
+```
+
+Calling it again adds nothing; your own rules are never changed, and a deny rule of yours with a
+lower number still takes precedence. The rules Pantech added are removed when the instance is
+deleted. `409 APP_NOT_IN_VPC` means the instance is outside a VPC (its own firewall already opens
+the ports); `422 RULE_NUMBER_TAKEN` means other rules took the suggested numbers at the same
+moment: call again. Deleting such an instance with `public_ip` takes two steps:
+`instances.delete` returns the operation that releases the static IP, and the instance itself is
+deleted automatically about a minute later.
+
 ## Load balancer security
 
 An `https` appliance load balancer can filter requests before they reach your servers: a web
@@ -685,7 +717,10 @@ non-enumerable (never printed by `console.log`), and the create is never retried
 a replay with `409 TUNNEL_CREDENTIAL_REPLAYED` rather than send a secret twice. If an answer is
 lost, list your credentials and revoke the one you never received. `enrollment: true` gives a
 one-time login code, valid 15 minutes, instead of a long-lived secret: the safer choice for a
-machine you set up by hand. Tunnels are a preview: `403 TUNNELS_NOT_ENABLED` until enabled for your
+machine you set up by hand. For a secret, `login_command` never contains it: it reads it from the
+`PANTECH_TUNNEL_CREDENTIAL` environment variable on standard input, so set that variable from your
+secret store on the machine first. `domains.verify` rejects with `409 TUNNEL_DOMAIN_TAKEN` when the
+host name is verified on another tunnel. Tunnels are a preview: `403 TUNNELS_NOT_ENABLED` until enabled for your
 organization. See `TUNNEL_ERROR_CODES` and `examples/tunnel.ts`.
 
 ## Managed Valkey

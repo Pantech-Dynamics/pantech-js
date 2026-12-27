@@ -190,6 +190,7 @@ export type App = components["schemas"]["App"];
 export type AppPort = components["schemas"]["AppPort"];
 export type AppSettings = components["schemas"]["AppSettings"];
 export type InstanceApp = components["schemas"]["InstanceApp"];
+export type InstanceAppSubnetRule = components["schemas"]["InstanceAppSubnetRule"];
 export type AppCredentials = components["schemas"]["AppCredentials"];
 export type ImageList = components["schemas"]["ImageList"];
 export type Instance = components["schemas"]["Instance"];

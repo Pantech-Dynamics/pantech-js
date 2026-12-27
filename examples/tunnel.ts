@@ -36,8 +36,10 @@ try {
   writeFileSync(credentialFile, credential.secret, { mode: 0o600 });
   console.log(`Credential ${credential.id}: secret written to ${credentialFile}`);
 
+  // The secret goes in on standard input, never as an argument, so it stays
+  // out of shell history and the process list.
   console.log("\nOn the machine that runs the service:");
-  console.log(`  pantech-tunnel login --credential "$(cat ${credentialFile})"`);
+  console.log(`  pantech-tunnel login --credential - < ${credentialFile}`);
   console.log(`  pantech-tunnel http ${port} --name ${tunnel.name}`);
 
   const summary = await client.tunnels.summary();

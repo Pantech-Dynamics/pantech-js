@@ -44,6 +44,17 @@ export class Instances extends APIResource {
     return this._get(path`/instances/${instanceId}`, undefined, options);
   }
 
+  /**
+   * Deletes the instance and its root disk; this cannot be undone. Attached
+   * volumes are detached and kept.
+   *
+   * A one-click app instance in a VPC with `app_settings.public_ip` is
+   * deleted in two steps: the returned operation releases the static IP
+   * Pantech attached for it (its `resource_id` is the instance), and the
+   * instance itself is deleted automatically about a minute later. Wait for
+   * the instance to be gone, not only for the operation. The rules Pantech
+   * added for the app go with it; your own resources never do.
+   */
   delete(instanceId: string, options?: RequestOptions): Promise<R<"deleteInstance">> {
     return this._delete(path`/instances/${instanceId}`, options);
   }
@@ -323,9 +334,41 @@ export class InstanceApps extends APIResource {
    * this. Create your own admin account in the app first, then open the page
    * to everyone. SSH stays limited to your address. Rejects with
    * `409 APP_FIREWALL_NOT_MANAGED` when the instance uses a firewall you
-   * chose: open the port there yourself.
+   * chose: open the port there yourself. In a VPC subnet no subnet rule
+   * changes: `required_subnet_rules` then lists the admin port from
+   * `0.0.0.0/0`, to add yourself or with `addSubnetRules`.
    */
   openAdmin(instanceId: string, options?: RequestOptions): Promise<R<"openInstanceAppAdmin">> {
     return this._post(path`/instances/${instanceId}/app/open-admin`, undefined, options);
+  }
+
+  /**
+   * For an app instance in a VPC subnet: adds the subnet rules the app still
+   * needs (`required_subnet_rules` with `present: false`, from `get`) as
+   * `allow` ingress rules at their suggested numbers.
+   *
+   * Pantech never changes a subnet's rules by itself, because **a subnet rule
+   * admits traffic to every server in the subnet**, not only this instance.
+   * Send `{ acknowledge_subnet_wide: true }` to confirm that; anything else
+   * rejects with `422 SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED`. Rules already
+   * admitted are left alone (calling again adds nothing), your own rules are
+   * never changed, and a deny rule of yours with a lower number still wins.
+   * The rules added are listed in `added_subnet_rule_ids` and removed when
+   * the instance is deleted. To keep other servers closed instead, put the
+   * app in a subnet of its own or add narrower rules with
+   * `client.networks.firewallRules.create`.
+   *
+   * Rejects with `409 APP_NOT_IN_VPC` (outside a VPC its own firewall already
+   * carries the app's ports), `409 APP_SERVER_NOT_ACTIVE`,
+   * `409 FIREWALL_RULES_NOT_SUPPORTED`, `422 RULE_NUMBER_TAKEN` (call again)
+   * or `404 INSTANCE_APP_NOT_FOUND`. Needs `instances:Update` and
+   * `networks:Create`.
+   */
+  addSubnetRules(
+    instanceId: string,
+    body: B<"addInstanceAppSubnetRules">,
+    options?: RequestOptions,
+  ): Promise<R<"addInstanceAppSubnetRules">> {
+    return this._post(path`/instances/${instanceId}/app/subnet-rules`, body, options);
   }
 }

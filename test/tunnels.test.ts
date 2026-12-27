@@ -148,6 +148,15 @@ describe("tunnels.domains", () => {
     expect(err).toBeInstanceOf(ConflictError);
     expect(isPantechError(err, "TUNNEL_DOMAIN_NOT_VERIFIED")).toBe(true);
   });
+
+  it("types TUNNEL_DOMAIN_TAKEN on verify", async () => {
+    const { client } = mockClient(() =>
+      problem(409, "TUNNEL_DOMAIN_TAKEN", "The host name is verified on another tunnel."),
+    );
+    const err = await client.tunnels.domains.verify("tun_1", "tud_1").catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(isPantechError(err, "TUNNEL_DOMAIN_TAKEN")).toBe(true);
+  });
 });
 
 describe("tunnels.credentials", () => {

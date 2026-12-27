@@ -64,6 +64,7 @@ const table: Record<string, Call> = {
   getInstanceApp: (c) => c.instances.app.get(X),
   revealInstanceAppCredentials: (c) => c.instances.app.revealCredentials(X),
   openInstanceAppAdmin: (c) => c.instances.app.openAdmin(X),
+  addInstanceAppSubnetRules: (c) => c.instances.app.addSubnetRules(X, { acknowledge_subnet_wide: true }),
   deleteInstance: (c) => c.instances.delete(X),
   openInstanceConsole: (c) => c.instances.openConsole(X),
   issueVolumeKeyCredential: (c) => c.instances.issueVolumeKeyCredential(X),

@@ -214,6 +214,78 @@ describe("instances.app", () => {
     expect(none.code).toBe("INSTANCE_APP_NOT_FOUND");
   });
 
+  it("reads a VPC app's required subnet rules", async () => {
+    const vpcApp = {
+      instance_id: "vm_2",
+      app_slug: "wordpress",
+      firewall_managed: false,
+      subnet_id: "sub_1",
+      subnet_access: "not_configured",
+      required_subnet_rules: [
+        {
+          number: 5000,
+          direction: "ingress",
+          protocol: "tcp",
+          port_start: 443,
+          port_end: 443,
+          source: "0.0.0.0/0",
+          action: "allow",
+          purpose: "Web",
+          present: false,
+        },
+      ],
+      added_subnet_rule_ids: [],
+    };
+    const { client } = mockClient(() => json(200, vpcApp));
+    const app = await client.instances.app.get("vm_2");
+    expect(app.subnet_access).toBe("not_configured");
+    const missing = (app.required_subnet_rules ?? []).filter((r) => !r.present);
+    expect(missing.map((r) => `${r.port_start}/${r.protocol} ${r.source} #${r.number}`)).toEqual([
+      "443/tcp 0.0.0.0/0 #5000",
+    ]);
+    expect(app.added_subnet_rule_ids).toEqual([]);
+  });
+
+  it("adds a VPC app's subnet rules only with an explicit acknowledgement", async () => {
+    const { client, calls } = mockClient((c) =>
+      (c.body as { acknowledge_subnet_wide?: unknown })?.acknowledge_subnet_wide === true
+        ? json(200, { instance_id: "vm_2", subnet_access: "configured_by_customer", added_subnet_rule_ids: ["fwr_9"] })
+        : problem(422, "VALIDATION_FAILED", "Confirm the subnet-wide effect.", {
+            errors: [
+              { field: "acknowledge_subnet_wide", code: "SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED", message: "send true" },
+            ],
+          }),
+    );
+    const app = await client.instances.app.addSubnetRules("vm_2", { acknowledge_subnet_wide: true });
+    expect(app.subnet_access).toBe("configured_by_customer");
+    expect(app.added_subnet_rule_ids).toEqual(["fwr_9"]);
+    expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("POST /public/v1/instances/vm_2/app/subnet-rules");
+    expect(calls[0]?.body).toEqual({ acknowledge_subnet_wide: true });
+    expect(calls[0]?.headers.get("idempotency-key")).toBeTruthy();
+
+    // false is sent as written and refused by the API: nothing is assumed.
+    const err = await client.instances.app.addSubnetRules("vm_2", { acknowledge_subnet_wide: false }).catch((e) => e);
+    expect(calls[1]?.body).toEqual({ acknowledge_subnet_wide: false });
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.errors[0].code).toBe("SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED");
+    expect(APP_ERROR_CODES).toContain(err.errors[0].code);
+  });
+
+  it("types the subnet rule refusals", async () => {
+    for (const [status, code] of [
+      [409, "APP_NOT_IN_VPC"],
+      [409, "APP_SERVER_NOT_ACTIVE"],
+      [409, "FIREWALL_RULES_NOT_SUPPORTED"],
+      [422, "RULE_NUMBER_TAKEN"],
+    ] as const) {
+      const { client } = mockClient(() => problem(status, code, "Refused."));
+      const err = await client.instances.app.addSubnetRules("vm_2", { acknowledge_subnet_wide: true }).catch((e) => e);
+      expect(err).toBeInstanceOf(status === 409 ? ConflictError : ValidationError);
+      expect(isPantechError(err, code)).toBe(true);
+      expect(APP_ERROR_CODES).toContain(code);
+    }
+  });
+
   it("types APP_FIREWALL_NOT_MANAGED", async () => {
     const { client } = mockClient(() => problem(409, "APP_FIREWALL_NOT_MANAGED", "Open the port in your firewall."));
     const err = await client.instances.app.openAdmin("vm_1").catch((e) => e);

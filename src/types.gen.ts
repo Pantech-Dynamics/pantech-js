@@ -3781,13 +3781,41 @@ export interface paths {
     put?: never;
     /**
      * Open an app's admin page to everyone
-     * @description For a `first_visitor` app (it makes whoever opens it first its administrator), its admin page answers only the address you created it from (`admin_access_cidr`). Once you have made your own account in it, call this to open the page to everyone: Pantech changes the instance's own firewall (or, in a VPC, adds a rule to its subnet). SSH stays limited to your address.
+     * @description For a `first_visitor` app (it makes whoever opens it first its administrator), its admin page answers only the address you created it from (`admin_access_cidr`). Once you have made your own account in it, call this to open the page to everyone: Pantech changes the instance's own firewall. SSH stays limited to your address.
+     *
+     *     In a VPC subnet Pantech changes no subnet rule, because a subnet rule applies to every server in the subnet. The call records that the admin page is open, so `required_subnet_rules` now lists the admin port from `0.0.0.0/0`; add that rule yourself or with `POST /public/v1/instances/{instance_id}/app/subnet-rules`.
      *
      *     Refused with `APP_FIREWALL_NOT_MANAGED` when the instance uses a firewall you chose: open the port there yourself.
      *
      *     **Scope:** `write`. **Permission:** `instances:Update`.
      */
     post: operations["openInstanceAppAdmin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/instances/{instance_id}/app/subnet-rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add the subnet rules an app needs
+     * @description For an app instance in a VPC subnet. Pantech never changes a subnet's firewall rules by itself: a subnet rule admits traffic to **every server in the subnet**, not only this one. `GET /public/v1/instances/{instance_id}/app` lists the rules the app needs in `required_subnet_rules`, each with `present` (the subnet already admits it) and a suggested free `number`, and `subnet_access` says whether they are all in place.
+     *
+     *     This call adds the missing rules, as `allow` ingress rules at the suggested numbers, only when you send `{"acknowledge_subnet_wide": true}` to confirm you understand the effect on the other servers in the subnet. Rules the subnet already admits are left alone, so calling it again adds nothing. A deny rule of yours with a lower number still takes precedence; Pantech never changes your own rules. The rules it adds are listed in `added_subnet_rule_ids` and removed when the instance is deleted.
+     *
+     *     If you would rather keep other servers closed, put the app in a subnet of its own, or add narrower rules yourself with `POST /public/v1/subnets/{subnet_id}/firewall-rules`.
+     *
+     *     **Scope:** `write`. **Permission:** `instances:Update` on the instance and `networks:Create`.
+     */
+    post: operations["addInstanceAppSubnetRules"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3849,6 +3877,8 @@ export interface paths {
     /**
      * Delete an instance
      * @description Deletes the instance and its root disk; this cannot be undone. Attached volumes are detached and kept, not deleted. Release its public IP and delete port forwarding rules that point at it first.
+     *
+     *     A one-click app instance is the exception for the address Pantech attached for it in a VPC (`app_settings.public_ip`): the call releases that address first and returns its operation, with `resource_id` the instance, and the instance is deleted automatically about a minute later. Everything else Pantech created for the app (its own firewall and any subnet rules added with `POST /public/v1/instances/{instance_id}/app/subnet-rules`) is removed once the instance is gone. Resources of your own are never removed.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
@@ -8735,7 +8765,7 @@ export interface paths {
     put?: never;
     /**
      * Create a tunnel credential
-     * @description Creates a credential that reaches every tunnel of the organization and nothing else. With `enrollment: true` the answer carries a one-time login code (`pantech-tunnel login --code …`, valid 15 minutes) instead of the secret; otherwise `secret` (`ptc_…`). Either is shown only in this answer, which is never cached.
+     * @description Creates a credential that reaches every tunnel of the organization and nothing else. With `enrollment: true` the answer carries a one-time login code (`pantech-tunnel login --code …`, valid 15 minutes) instead of the secret; otherwise `secret` (`ptc_…`). Either is shown only in this answer, which is never cached. `login_command` never contains the secret: keep it in a secret store and pass it on standard input.
      *
      *     **Idempotency:** a retry with the same `Idempotency-Key` is refused with `TUNNEL_CREDENTIAL_REPLAYED`, never answered with the secret again: list your credentials and revoke one that was never received.
      *
@@ -8935,6 +8965,11 @@ export interface components {
       secret: string | null;
       /** @description `XXXXX-XXXXX`, shown only here, valid 15 minutes. */
       enrollment_code: string | null;
+      /**
+       * @description A command that logs this machine in. For an enrollment it carries the one-time code. For a secret it never carries the secret: it reads it from the `PANTECH_TUNNEL_CREDENTIAL` environment variable and pipes it to `pantech-tunnel login --credential -`, so the secret stays out of shell history and the process list. Set the variable from your secret store first.
+       * @example printf '%s' "$PANTECH_TUNNEL_CREDENTIAL" | pantech-tunnel login --credential -
+       * @example pantech-tunnel login --code 7KQ2M-XW4PA
+       */
       login_command: string;
     };
     TunnelEdge: {
@@ -12467,10 +12502,10 @@ export interface components {
       admin_access_cidr: string | null;
       /** @description The admin page answers everyone (always true for `preseeded` apps). */
       admin_open: boolean;
-      /** @description Pantech created and manages the firewall rules for this app. */
+      /** @description Pantech created and manages this instance's own firewall for the app. Always false in a VPC subnet, whose rules are yours. */
       firewall_managed: boolean;
       /**
-       * @description In a VPC with `public_ip`: `pending` until the instance runs, then `requested`; `failed` if it could not be done (add them yourself). `none` otherwise.
+       * @description In a VPC with `public_ip`: `pending` until the instance runs, then `requested` once the static NAT address is asked for; `failed` if it could not be done (add an address yourself). `none` otherwise. The address opens nothing by itself: see `required_subnet_rules`.
        * @enum {string}
        */
       public_ip_state: "none" | "pending" | "requested" | "failed";
@@ -12483,6 +12518,35 @@ export interface components {
       install_minutes: number;
       docs_url: string | null;
       instance_state: string | null;
+      /** @description The VPC subnet the instance is in; null outside a VPC. */
+      subnet_id: string | null;
+      /**
+       * @description VPC only. `configured_by_customer` when the subnet already admits every rule in `required_subnet_rules`; `not_configured` otherwise (or when the subnet's rules could not be read). Pantech never changes subnet rules by itself. Null outside a VPC.
+       * @enum {string|null}
+       */
+      subnet_access: "not_configured" | "configured_by_customer" | null;
+      /** @description VPC only: the ingress rules the app needs on its subnet. A subnet rule admits traffic to every server in the subnet. Null outside a VPC. */
+      required_subnet_rules: components["schemas"]["InstanceAppSubnetRule"][] | null;
+      /** @description Subnet rules Pantech added at your request with `POST /public/v1/instances/{instance_id}/app/subnet-rules`; they are removed when the instance is deleted. Empty when none. */
+      added_subnet_rule_ids: string[];
+    };
+    InstanceAppSubnetRule: {
+      /** @description A suggested free rule number (from 5000), null when the subnet already admits this rule. */
+      number: number | null;
+      /** @enum {string} */
+      direction: "ingress";
+      /** @enum {string} */
+      protocol: "tcp";
+      port_start: number;
+      port_end: number;
+      /** @description The CIDR the rule admits: `0.0.0.0/0` or your address. */
+      source: string;
+      /** @enum {string} */
+      action: "allow";
+      /** @description What the port is for, e.g. `SSH` or `Web`. */
+      purpose: string;
+      /** @description The subnet already admits this traffic: an allow rule covers it and no lower-numbered deny rule takes any of its source first. */
+      present: boolean;
     };
     AppCredentials: {
       /** @description The login (null when the app logs in by email: use `admin_email`). */
@@ -29038,6 +29102,108 @@ export interface operations {
       503: components["responses"]["QuotaUnavailable"];
     };
   };
+  addInstanceAppSubnetRules: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The instance's id. */
+        instance_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Must be `true`: you confirm the rules admit traffic to every server in the subnet. */
+          acknowledge_subnet_wide: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description The instance's app, with `subnet_access` and `added_subnet_rule_ids` updated. The rules take a few seconds to apply. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstanceApp"];
+        };
+      };
+      /** @description `INVALID_REQUEST_BODY`: the body is not one JSON object. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description `FORBIDDEN`: you need `instances:Update` on the instance and `networks:Create`, and a key with `write` scope. `APPS_NOT_ENABLED`: one-click apps are not enabled for your organization. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `INSTANCE_APP_NOT_FOUND`: the instance was not created with a one-click app, or is not in your organization. Check the id. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `APP_NOT_IN_VPC`: the instance is not in a VPC subnet; its own firewall already carries the app's ports.
+       *     `APP_SERVER_NOT_ACTIVE`: the instance is being deleted, failed or no longer exists.
+       *     `FIREWALL_RULES_NOT_SUPPORTED`: the subnet does not take firewall rules.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED` (field `acknowledge_subnet_wide`): send `true` once you have reviewed `required_subnet_rules`. `UNKNOWN_FIELD`: the body has a field this endpoint does not take. `RULE_NUMBER_TAKEN` (field `number`): other rules took the suggested numbers at the same moment twice in a row; call again. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["QuotaUnavailable"];
+    };
+  };
   listInstances: {
     parameters: {
       query?: {
@@ -29161,10 +29327,11 @@ export interface operations {
         };
       };
       /**
-       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs (`read` for GET, `write` for changes; an AI app's key also needs `delete` for a destructive call). Use a key with that scope, or reconnect the AI app with "Manage and delete" access.
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs. Use a key with that scope.
        *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
-       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server (`Pantech-Client: mcp/…`). An owner can turn it on in the console under Organization › AI apps.
-       *     `APPS_NOT_ENABLED`: `app_slug` was sent, but one-click apps are not enabled for your organization yet. Contact support to request access.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off. An owner can turn it on in the console under Organization › AI apps.
+       *     `CUSTOM_IMAGES_NOT_ENABLED`: `image_id` names a custom image (`cimg_…`), but custom images are not enabled for your organization yet. Contact support to request access, or launch from a catalogue image.
+       *     `APPS_NOT_ENABLED`: `app_slug` was sent, but one-click apps are not enabled for your organization yet. Contact support to request access, or create the instance without `app_slug`.
        */
       403: {
         headers: {
@@ -29176,7 +29343,8 @@ export interface operations {
       };
       /**
        * @description `RESOURCE_NOT_FOUND`: `ssh_key_id` is not one of your SSH keys. Check it with `GET /public/v1/ssh-keys`.
-       *     `APP_NOT_FOUND`: no app with this `app_slug` is available. Pick one from `GET /public/v1/apps`.
+       *     `IMAGE_NOT_FOUND`: `image_id` is not a custom image of your organization. Check it with `GET /public/v1/images?visibility=private`.
+       *     `APP_NOT_FOUND`: no app with the `app_slug` you sent is available. Pick one from `GET /public/v1/apps`.
        */
       404: {
         headers: {
@@ -29196,6 +29364,7 @@ export interface operations {
        *     `ADDRESS_ROTATION_UNAVAILABLE`: `address_rotation` was set, but dynamic IPs are not available for this plan, image or location right now. Nothing was charged.
        *     `ADDRESS_ROTATION_NO_ADDRESS`: `address_rotation` was set, but no dynamic IP is free in this location right now. Nothing was charged; retry later, or leave out `address_rotation`.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
+       *     `IMAGE_NOT_AVAILABLE`: the custom image named by `image_id` is still being created, or it failed. Launch from it once its `status` is `available`.
        */
       409: {
         headers: {
@@ -29215,21 +29384,21 @@ export interface operations {
         };
       };
       /**
-       * @description `USER_DATA_TOO_LARGE` / `USER_DATA_UNRECOGNISED` / `USER_DATA_INVALID` / `USER_DATA_NOT_SUPPORTED_FOR_IMAGE` / `USER_DATA_UNAVAILABLE`: `user_data` was refused; the message says why, never what it held.
-       *     `IMAGE_REFERENCE_CONFLICT`: send `image_slug` or `image_id`, not both.
-       *     `IMAGE_NOT_IN_REGION`: the custom image was made in another region.
-       *     `PLAN_TOO_SMALL_FOR_IMAGE`: the plan's disk is smaller than the image's `min_disk_gb`.
-       *     `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
-       *     `user_data` `APP_USER_DATA_CONFLICT`: `user_data` cannot be sent with `app_slug`; the app's install script is the instance's user data.
-       *     `image_slug` `APP_IMAGE_MISMATCH`: leave out `image_slug` (or send the app's own image); apps install on that image only, never on an encrypted variant.
-       *     `plan_slug` `APP_PLAN_TOO_SMALL`: the plan is smaller than the app needs. Choose its `min_plan_slug` or a larger plan.
-       *     `app_settings.public_ip` `APP_PUBLIC_IP_NOT_IN_VPC`: `public_ip` applies only to an instance in a VPC subnet; outside a VPC every instance already has a public address.
-       *     `app_settings.admin_email` `APP_ADMIN_EMAIL_REQUIRED`: this app needs an administrator email address.
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `user_data` `USER_DATA_TOO_LARGE`, `USER_DATA_UNRECOGNISED`, `USER_DATA_INVALID`, `USER_DATA_NOT_SUPPORTED_FOR_IMAGE` or `USER_DATA_UNAVAILABLE`: `user_data` was refused; `message` says why, never what it held.
+       *     `image_id` `IMAGE_REFERENCE_CONFLICT`: send `image_slug` or `image_id`, not both.
+       *     `image_id` `IMAGE_NOT_IN_REGION`: the custom image was made in another region. Create the instance in the image's region.
+       *     `plan_slug` `PLAN_TOO_SMALL_FOR_IMAGE` (disk): the plan's disk is smaller than the image's `min_disk_gb`. Pick a plan with at least that much disk.
+       *     `user_data` `APP_USER_DATA_CONFLICT`: `user_data` cannot be sent with `app_slug`, because the app's install script is the server's user data. Leave `user_data` out.
+       *     `image_slug` `APP_IMAGE_MISMATCH`: an app installs on its own image only (the app's `image_slug`), not on another image or an encrypted variant. Leave `image_slug` out, or send the app's image.
+       *     `plan_slug` `APP_PLAN_TOO_SMALL`: the plan is smaller than the app needs. Choose the app's `min_plan_slug` or a larger plan.
+       *     `app_settings.public_ip` `APP_PUBLIC_IP_NOT_IN_VPC`: `public_ip` applies only to an instance in a VPC subnet; outside a VPC every instance already has a public address. Leave it out, or send `subnet_id`.
+       *     `app_settings.admin_email` `APP_ADMIN_EMAIL_REQUIRED`: this app needs an admin email address. Send `app_settings.admin_email`.
        *     `app_settings.admin_email` `INVALID_APP_ADMIN_EMAIL`: send a plain email address (letters, digits and `. _ % + -` before the `@`).
-       *     `app_settings.domain` `INVALID_APP_DOMAIN`: send a fully qualified host name such as `app.example.com`.
-       *     `app_settings.domain` `APP_DOMAIN_NOT_SUPPORTED`: this app does not take a domain; set it in the app after install.
-       *     `app_settings.admin_access_cidr` `INVALID_APP_ADMIN_ACCESS_CIDR`: send a public IPv4 address or a range from /16 to /32.
-       *     `app_settings.admin_access_cidr` `APP_ADMIN_ACCESS_REQUIRED`: the address you call from could not be read or is private; send the public address the admin page should open to.
+       *     `app_settings.domain` `INVALID_APP_DOMAIN`: send a fully qualified host name, such as `app.example.com`.
+       *     `app_settings.domain` `APP_DOMAIN_NOT_SUPPORTED`: this app does not take a domain at install. Leave it out and set the domain in the app after install.
+       *     `app_settings.admin_access_cidr` `INVALID_APP_ADMIN_ACCESS_CIDR`: send a public IPv4 address or a range from `/16` to `/32`.
+       *     `app_settings.admin_access_cidr` `APP_ADMIN_ACCESS_REQUIRED`: this app's admin page opens only to your address until you open it to everyone, and your address could not be determined from the request. Send `app_settings.admin_access_cidr` with your public IPv4 address.
        *     `name` `REQUIRED` or `NAME_TOO_LONG`: send a name of 1 to 255 characters.
        *     `ssh_key_id` `REQUIRED`: no SSH key was sent for a Linux image. Send the id of one of your SSH keys (`GET /public/v1/ssh-keys`): Linux images have no password login.
        *     `admin_password` `REQUIRED`: a Windows image needs the `Administrator` password you choose.
@@ -29265,7 +29434,7 @@ export interface operations {
        *     `BILLING_UNAVAILABLE`: billing is not answering right now. Wait a few seconds, then retry.
        *     `PROVISIONING_UNAVAILABLE`: the provisioning service is temporarily unavailable. Wait a few seconds, then retry with the same `Idempotency-Key`.
        *     `WINDOWS_UNAVAILABLE`: Windows instances are not available right now. Try again shortly.
-       *     `APPS_UNAVAILABLE`: one-click apps cannot be installed right now. Try again shortly.
+       *     `APPS_UNAVAILABLE`: one-click apps cannot be installed right now. Nothing was ordered. Try again later, or create the instance without `app_slug`.
        */
       503: {
         headers: {
@@ -48856,7 +49025,10 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `TUNNEL_DOMAIN_NOT_VERIFIED`: a record was not found yet; `errors` names `cname` and/or `txt`. */
+      /**
+       * @description `TUNNEL_DOMAIN_NOT_VERIFIED`: a record was not found yet; `errors` names `cname` and/or `txt`.
+       *     `TUNNEL_DOMAIN_TAKEN`: the host name is verified on another tunnel, so this domain cannot serve it. Remove this domain, or remove the name from the other tunnel first.
+       */
       409: {
         headers: {
           [name: string]: unknown;

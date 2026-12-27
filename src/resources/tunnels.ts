@@ -112,7 +112,9 @@ export class TunnelDomains extends APIResource {
   /**
    * Looks the domain's records up now instead of waiting for the next
    * automatic check. Rejects with `409 TUNNEL_DOMAIN_NOT_VERIFIED` while they
-   * are not found yet; DNS changes can take a while to be visible.
+   * are not found yet; DNS changes can take a while to be visible. Rejects
+   * with `409 TUNNEL_DOMAIN_TAKEN` when the host name is verified on another
+   * tunnel: remove it there first, or remove this domain.
    */
   verify(tunnelId: string, domainId: string, options?: RequestOptions): Promise<R<"verifyTunnelDomain">> {
     return this._post(path`/tunnels/${tunnelId}/domains/${domainId}/verify`, undefined, options);
@@ -136,8 +138,11 @@ export class TunnelCredentials extends APIResource {
    * Creates a credential that reaches every tunnel of the organization and
    * nothing else. The answer holds `secret` (`ptc_…`), or with
    * `enrollment: true` a one-time `enrollment_code` valid for 15 minutes, and
-   * a `login_command` containing it. They are returned **once**: store the
-   * secret in your secret manager straight away.
+   * a `login_command`. They are returned **once**: store the secret in your
+   * secret manager straight away. For an enrollment `login_command` carries
+   * the code; for a secret it never carries the secret: it reads it from the
+   * `PANTECH_TUNNEL_CREDENTIAL` environment variable and passes it on
+   * standard input, so set that variable from your secret store first.
    *
    * The secret fields are non-enumerable: `credential.secret` reads one, but
    * console.log, util.inspect and JSON.stringify leave them out so they are

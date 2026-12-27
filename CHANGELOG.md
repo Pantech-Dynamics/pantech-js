@@ -20,6 +20,14 @@ until then.
 - One-click apps: `apps.list`, `apps.listAll` and `apps.get`; `instances.create` takes `app_slug` and `app_settings`;
   `instances.app.get`, `instances.app.openAdmin` and `instances.app.revealCredentials`. The admin password is returned
   once: the call sends no Idempotency-Key, is never retried, and `password` is non-enumerable.
+- One-click apps in a VPC subnet: `instances.app.addSubnetRules(id, { acknowledge_subnet_wide: true })` adds the
+  subnet rules an app still needs, after you confirm that a subnet rule admits traffic to every server in the
+  subnet; Pantech never changes subnet rules by itself. `InstanceApp` carries `subnet_id`, `subnet_access`,
+  `required_subnet_rules` (`InstanceAppSubnetRule`) and `added_subnet_rule_ids`. `APP_ERROR_CODES` gains
+  `SUBNET_WIDE_ACKNOWLEDGEMENT_REQUIRED`, `APP_NOT_IN_VPC`, `APP_SERVER_NOT_ACTIVE`, `FIREWALL_RULES_NOT_SUPPORTED`
+  and `RULE_NUMBER_TAKEN`. `instances.delete` documents the address release, then delete, of a VPC app instance.
+- `tunnels.domains.verify` documents `409 TUNNEL_DOMAIN_TAKEN`, and a secret credential's `login_command` never
+  carries the secret (it stays non-enumerable).
 - Pantech Tunnel: `tunnels.list`, `listAll`, `create`, `get`, `update`, `delete` and `summary`;
   `tunnels.domains.list`, `listAll`, `add`, `update`, `verify` and `remove`; `tunnels.credentials.list`, `listAll`,
   `create` (never retried; `secret`, `enrollment_code` and `login_command` are non-enumerable) and `revoke`.
