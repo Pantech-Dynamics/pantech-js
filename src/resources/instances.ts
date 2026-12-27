@@ -1,6 +1,6 @@
 import type { RequestOptions } from "../client.js";
 import { type OrderRef, type OrderWaitOptions, orderId, waitForOrder } from "../orders.js";
-import { APIResource } from "../resource.js";
+import { APIResource, hideSecrets } from "../resource.js";
 import type {
   BodyOf as B,
   ItemOf as I,
@@ -19,6 +19,8 @@ export class Instances extends APIResource {
   readonly sshAccess: InstanceSshAccess = new InstanceSshAccess(this._client);
   /** Dynamic IP: a public outbound address that rotates on a schedule or on demand. */
   readonly dynamicIp: InstanceDynamicIp = new InstanceDynamicIp(this._client);
+  /** The one-click app an instance was created with. */
+  readonly app: InstanceApps = new InstanceApps(this._client);
 
   /** One page of your instances. */
   list(params: L<"listInstances"> = {}, options?: RequestOptions): Promise<R<"listInstances">> {
@@ -272,5 +274,58 @@ export class InstanceOrders extends APIResource {
   wait(ref: OrderRef, options: OrderWaitOptions<R<"getInstanceOrder">> = {}): Promise<R<"getInstanceOrder">> {
     const id = orderId(ref);
     return waitForOrder(this._client, (signal) => this.get(id, { signal }), `Instance order ${id}`, options);
+  }
+}
+
+/**
+ * The one-click app installed on an instance (`app_slug` at creation): its
+ * install progress, URL and admin access.
+ */
+export class InstanceApps extends APIResource {
+  /**
+   * The app's state: its URL, admin username, whether its password is still
+   * waiting to be shown (`password_available`), and its admin access.
+   * Rejects with `404 INSTANCE_APP_NOT_FOUND` for an instance created without
+   * an app.
+   */
+  get(instanceId: string, options?: RequestOptions): Promise<R<"getInstanceApp">> {
+    return this._get(path`/instances/${instanceId}/app`, undefined, options);
+  }
+
+  /**
+   * Returns the administrator password Pantech generated for a `preseeded`
+   * app, **once**: the API deletes it as it returns it, and a second call
+   * rejects with `410 APP_CREDENTIALS_ALREADY_SHOWN` (GoneError). Store it in
+   * your password manager straight away, then change it inside the app.
+   *
+   * The request is sent once, with no `Idempotency-Key` and no retry, because
+   * the API keeps no copy to replay. `password` is non-enumerable:
+   * `creds.password` reads it, but console.log and JSON.stringify leave it
+   * out. An AI app's key cannot call this (`403 APP_CREDENTIALS_NOT_FOR_AI_APPS`).
+   */
+  async revealCredentials(instanceId: string, options?: RequestOptions): Promise<R<"revealInstanceAppCredentials">> {
+    return hideSecrets(
+      await this._post<R<"revealInstanceAppCredentials">>(
+        path`/instances/${instanceId}/app/credentials`,
+        undefined,
+        options,
+        {
+          noRetry: true,
+          noIdempotencyKey: true,
+        },
+      ),
+    );
+  }
+
+  /**
+   * For a `first_visitor` app (whoever opens it first becomes its
+   * administrator), the admin page answers only your address until you call
+   * this. Create your own admin account in the app first, then open the page
+   * to everyone. SSH stays limited to your address. Rejects with
+   * `409 APP_FIREWALL_NOT_MANAGED` when the instance uses a firewall you
+   * chose: open the port there yourself.
+   */
+  openAdmin(instanceId: string, options?: RequestOptions): Promise<R<"openInstanceAppAdmin">> {
+    return this._post(path`/instances/${instanceId}/app/open-admin`, undefined, options);
   }
 }

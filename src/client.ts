@@ -5,9 +5,11 @@
 import { APIConnectionError, APITimeoutError, errorFromResponse, PantechError } from "./errors.js";
 import { Billing } from "./resources/billing.js";
 import {
+  Apps,
   DatabaseEngines,
   DiskOfferings,
   Images,
+  IpPresets,
   KubernetesVersions,
   Plans,
   Pricing,
@@ -34,6 +36,7 @@ import { ResourceMapResource } from "./resources/resource-map.js";
 import { SecurityGroups } from "./resources/security-groups.js";
 import { Snapshots } from "./resources/snapshots.js";
 import { SshKeys } from "./resources/ssh-keys.js";
+import { Tunnels } from "./resources/tunnels.js";
 import { Usage } from "./resources/usage.js";
 import { Volumes } from "./resources/volumes.js";
 import { Webhooks } from "./resources/webhooks.js";
@@ -77,7 +80,10 @@ export interface RequestOptions {
   maxRetries?: number;
   /**
    * The `Idempotency-Key` for a write. One is generated when left out. Reuse
-   * a key only to retry the very same change.
+   * a key only to retry the very same change. The API requires one on POST,
+   * PUT and PATCH and treats it as optional on DELETE; the SDK still sends
+   * one on every DELETE, so a retry after a lost answer is answered from the
+   * first attempt instead of from the resource's new state.
    */
   idempotencyKey?: string;
   /** Extra headers for this call. */
@@ -148,7 +154,12 @@ export class Pantech {
   readonly billing: Billing;
   readonly regions: Regions;
   readonly plans: Plans;
+  /** Operating system images, and your own custom images made from a server or snapshot. */
   readonly images: Images;
+  /** One-click apps to install on a new instance (`app_slug` in `instances.create`). */
+  readonly apps: Apps;
+  /** Managed address ranges, such as `cloudflare`, for load balancer security and security group rules. */
+  readonly ipPresets: IpPresets;
   readonly diskOfferings: DiskOfferings;
   readonly databaseEngines: DatabaseEngines;
   readonly kubernetesVersions: KubernetesVersions;
@@ -196,6 +207,8 @@ export class Pantech {
   readonly objectStorage: ObjectStorage;
   /** Object storage buckets, objects, multipart uploads and bucket rules. */
   readonly buckets: Buckets;
+  /** Pantech Tunnel: a public HTTPS address for a service on your own machine. */
+  readonly tunnels: Tunnels;
   readonly operations: Operations;
 
   constructor(options: ClientOptions = {}) {
@@ -221,6 +234,8 @@ export class Pantech {
     this.regions = new Regions(this);
     this.plans = new Plans(this);
     this.images = new Images(this);
+    this.apps = new Apps(this);
+    this.ipPresets = new IpPresets(this);
     this.diskOfferings = new DiskOfferings(this);
     this.databaseEngines = new DatabaseEngines(this);
     this.kubernetesVersions = new KubernetesVersions(this);
@@ -253,6 +268,7 @@ export class Pantech {
     this.certificates = new Certificates(this);
     this.objectStorage = new ObjectStorage(this);
     this.buckets = new Buckets(this);
+    this.tunnels = new Tunnels(this);
   }
 
   /**

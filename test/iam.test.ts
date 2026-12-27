@@ -49,7 +49,10 @@ describe("iam statement builders", () => {
     expect(iam.MANAGED_POLICY_IDS).toContain("pol_pantech_read_only");
     expect(iam.MANAGED_POLICY_IDS).toContain("pol_pantech_migrate_manager");
     expect(iam.MANAGED_POLICY_IDS).toContain("pol_pantech_functions_admin");
-    expect(iam.MANAGED_POLICY_IDS).toHaveLength(19);
+    expect(iam.MANAGED_POLICY_IDS).toContain("pol_pantech_registry_admin");
+    expect(iam.MANAGED_POLICY_IDS).toContain("pol_pantech_webhook_manager");
+    expect(iam.MANAGED_POLICY_IDS).toContain("pol_pantech_tunnel_manager");
+    expect(iam.MANAGED_POLICY_IDS).toHaveLength(22);
   });
 });
 
