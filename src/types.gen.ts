@@ -4926,7 +4926,7 @@ export interface paths {
      *     - **Country rules** are part of the WAF add-on.
      *     - **Rate limits, IP lists, trusted proxies and `cidr_presets`** are free.
      *
-     *     Returns `202 Accepted` with an `operation_id`. Settings that change nothing return an empty `operation_id`. Needs the `load_balancers:UpdateSecurity` permission. Available once load balancer security is enabled for your organization.
+     *     Returns `202 Accepted` with an `operation_id`. Settings that change nothing return an empty `operation_id`. Needs the `load_balancers:UpdateSecurity` permission.
      *
      *     **Scope:** `write`.
      */
