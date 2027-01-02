@@ -14162,14 +14162,14 @@ export interface components {
        * @description Present on `PRO_RENEWAL_REQUIRED`: when Pantech Pro lapses unless renewed.
        */
       grace_until?: string | null;
-      /** @description Present on `PRO_RENEWAL_REQUIRED`: how much more credit the month needs, in minor units of `currency`. */
-      amount_needed_minor?: number;
-      /** @description Present on `PRO_RENEWAL_REQUIRED`: the month's total with VAT, in minor units. */
-      total_minor?: number;
-      /** @description Present on `PRO_RENEWAL_REQUIRED`: the organization's credit, in minor units. */
-      credit_balance_minor?: number;
-      /** @description Present on `PRO_RENEWAL_REQUIRED`: `NGN` or `USD`. */
-      currency?: string;
+      /** @description Present on `PRO_RENEWAL_REQUIRED` (null when the caller may not read Pro): how much more credit the month needs, in minor units of `currency`. */
+      amount_needed_minor?: number | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED` (null when the caller may not read Pro): the month's total with VAT, in minor units. */
+      total_minor?: number | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED` (null when the caller may not read Pro): the organization's credit, in minor units. */
+      credit_balance_minor?: number | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED`: `NGN` or `USD` (null when the caller may not read Pro). */
+      currency?: string | null;
       /** @description Present on `VALIDATION_FAILED`: one entry per invalid field. */
       errors?: {
         /** @description The request field, e.g. `plan_slug`. */
