@@ -173,6 +173,10 @@ const table: Record<string, Call> = {
   deleteKubernetesNodePool: (c) => c.kubernetes.nodePools.delete(X, Y),
   listKubernetesAddons: (c) => c.kubernetes.addons.list(X),
   toggleKubernetesAddon: (c) => c.kubernetes.addons.toggle(X, Y, B),
+  getKubernetesClusterCosts: (c) => c.kubernetes.getCosts(X),
+  getKubernetesClusterCostRecommendations: (c) => c.kubernetes.getCostRecommendations(X),
+  getKubernetesClusterCostInsights: (c) => c.kubernetes.getCostInsights(X),
+  setKubernetesClusterCostInsights: (c) => c.kubernetes.setCostInsights(X, B),
   // Security groups
   listSecurityGroups: (c) => c.securityGroups.list(),
   createSecurityGroup: (c) => c.securityGroups.create(B),
@@ -278,6 +282,18 @@ const table: Record<string, Call> = {
   listWebhookDeliveries: (c) => c.webhooks.deliveries.list(X),
   getWebhookDelivery: (c) => c.webhooks.deliveries.get(X, Y),
   redeliverWebhook: (c) => c.webhooks.deliveries.redeliver(X, Y),
+  // Monitoring and alerts
+  listAlertRules: (c) => c.alerts.rules.list(),
+  getAlertRule: (c) => c.alerts.rules.get(X),
+  createAlertRule: (c) => c.alerts.rules.create(B),
+  updateAlertRule: (c) => c.alerts.rules.update(X, B),
+  deleteAlertRule: (c) => c.alerts.rules.delete(X),
+  testAlertRule: (c) => c.alerts.rules.test(X),
+  listAlerts: (c) => c.alerts.list(),
+  acknowledgeAlert: (c) => c.alerts.acknowledge(X),
+  // Audit log
+  listAuditLog: (c) => c.auditLog.list(),
+  exportAuditLog: (c) => c.auditLog.export(),
   // Migrate
   listCloudConnections: (c) => c.migrate.connections.list(),
   createCloudConnection: (c) => c.migrate.connections.create(B),

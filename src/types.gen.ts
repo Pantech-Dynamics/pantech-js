@@ -146,6 +146,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/public/v1/audit-log": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the audit log
+     * @description The organization's audit log (Pantech Pro): members' sign-ins with their address and approximate place, and every change made through the console and the API, newest first. Each row has a `summary` to show as is, the actor (a member, or an API key with its name), the `action`, the `target`, the `outcome` (`allowed` or `refused`) and `result`, the `ip`, `user_agent` and an approximate `location`.
+     *
+     *     **Access:** the key's member must hold `audit_logs:Read` (owners and admins do; a member needs a policy that names it, as `*:Read` does not), and the key's own policy must name `audit_logs:Read`: a key with no policy, even an owner's, cannot read the audit log, so create a key whose policy allows `audit_logs:Read`. Then the organization must be on Pantech Pro, else `402 PRO_REQUIRED`.
+     *
+     *     **Filters** combine with AND: `member_id`, `api_key_id`, `action` (exact or prefix), `resource_type`, `resource_id`, `outcome` (`allowed`, `refused`), `kind` (`action`, `sign_in`, `account_security`), `from` (inclusive), `to` (exclusive). History is 13 months, and only the time the organization had Pantech Pro (paid or granted months and the grace days after them) is shown. Send `next_cursor` back as `cursor` with the same filters until it is null.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listAuditLog"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/audit-log/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Export the audit log as CSV
+     * @description The audit log with the same filters as `listAuditLog`, as CSV: up to 5,000 rows per request (`limit`). When there are more, the `Pantech-Next-Cursor` header holds the cursor for the next request (empty on the last). Cells a spreadsheet would read as a formula are prefixed with `'`. Same access and `402 PRO_REQUIRED` as the list.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["exportAuditLog"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/public/v1/billing/focus": {
     parameters: {
       query?: never;
@@ -181,7 +229,7 @@ export interface paths {
     };
     /**
      * List database engines
-     * @description The engines and version lines you can create a managed database with: PostgreSQL, MySQL and MariaDB, long-term-support lines only. A version appears only while it is offered for new databases, and `zones` lists the zones it can be created in. An engine with no offered version has an empty `versions` list.
+     * @description The engines and version lines you can create a managed database with: PostgreSQL, MySQL and MariaDB (long-term-support lines only), and Valkey 8.1 where Managed Valkey is on for your organization. A version appears only while it is offered for new databases, and `zones` lists the zones it can be created in. An engine with no offered version has an empty `versions` list.
      *
      *     Use `engine` and a `version` from here, and a zone from that version's `zones`, in *Create a database*.
      *
@@ -306,7 +354,7 @@ export interface paths {
      * Delete a database
      * @description Deletes the database. Its hostname is removed first, then its server is retired. Its data is deleted and cannot be recovered, and billing for it stops. Snapshots you took yourself are kept and stay billed until you delete them.
      *
-     *     Once the delete succeeds, the part of the database's upfront payment that no invoice has drawn yet goes back to your organization's credit balance, never to the card. Usage up to the delete is invoiced as usual. A delete that fails returns nothing.
+     *     Once the delete succeeds, the part of the database's upfront payment that no invoice has drawn yet goes back to your organization's credit balance, never to the card. For an order paid on or after 31 December 2026, what the database used since your last invoice is kept from that payment first: every started hour, at least one full hour once it has run. The kept part pays your next invoice, and any of it the invoice does not need comes back to your credit then. Usage up to the delete is invoiced as usual. A delete that fails returns nothing.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
      *
@@ -336,7 +384,7 @@ export interface paths {
     get?: never;
     /**
      * Replace access rules
-     * @description Replaces the database's whole allow-list. Each rule allows TCP to the engine's port (5432 for PostgreSQL, 3306 for MySQL and MariaDB) from one IPv4 CIDR. Send `[]` to remove every rule. To let one instance in, allow its address as a `/32`: in a standard zone, use the instance's `private_network_ip` after *Add a private database network interface*.
+     * @description Replaces the database's whole allow-list. Each rule allows TCP to the engine's port (5432 for PostgreSQL, 3306 for MySQL and MariaDB, 6379 for Valkey) from one IPv4 CIDR. Send `[]` to remove every rule. To let one instance in, allow its address as a `/32`: in a standard zone, use the instance's `private_network_ip` after *Add a private database network interface*.
      *
      *     Limits: an IPv4 CIDR with a prefix of `/8` or longer (host bits are masked, so an address written with a shorter prefix is stored as the start of its range); never `0.0.0.0/0`; at most 50 rules; no range twice. These rules plus the ranges added by attached security groups may total at most 1024.
      *
@@ -366,7 +414,7 @@ export interface paths {
      * Attach security groups
      * @description Replaces the set of your security groups attached to the database; `[]` detaches every group. At most 5, each one of your own security groups in the database's zone that is not being deleted or failed. Another organization's group is reported as not found.
      *
-     *     A group is only a **source of address ranges** for the database: each of its **ingress** rules whose protocol is `tcp` or `all`, whose ports include the engine's port (5432 or 3306; a range such as `3000-4000`, or all ports, counts) and whose CIDR is IPv4 with a prefix of `/8` or longer adds its CIDR to the database's allow-list, beside its own access rules. Every other rule (other ports, egress, `udp`, `icmp`, `0.0.0.0/0` and anything wider than `/8`, IPv6) is ignored for the database and listed in `ignored_security_group_rules` with the reason. The group itself is never applied to the database server, and SSH to it is never opened. The database's access rules plus the ranges its groups add may total at most 1024.
+     *     A group is only a **source of address ranges** for the database: each of its **ingress** rules whose protocol is `tcp` or `all`, whose ports include the engine's port (5432, 3306 or 6379; a range such as `3000-4000`, or all ports, counts) and whose CIDR is IPv4 with a prefix of `/8` or longer adds its CIDR to the database's allow-list, beside its own access rules. Every other rule (other ports, egress, `udp`, `icmp`, `0.0.0.0/0` and anything wider than `/8`, IPv6) is ignored for the database and listed in `ignored_security_group_rules` with the reason. The group itself is never applied to the database server, and SSH to it is never opened. The database's access rules plus the ranges its groups add may total at most 1024.
      *
      *     When an attached group's rules change, the database is updated automatically. A group cannot be deleted while a database uses it (`409 SECURITY_GROUP_ATTACHED_TO_DATABASE`); detach it here first.
      *
@@ -3878,6 +3926,8 @@ export interface paths {
      * Delete an instance
      * @description Deletes the instance and its root disk; this cannot be undone. Attached volumes are detached and kept, not deleted. Release its public IP and delete port forwarding rules that point at it first.
      *
+     *     Once the delete succeeds, the part of the instance's upfront payment that no invoice has drawn yet goes back to your organization's credit balance, never to the card. For an order paid on or after 31 December 2026, what the instance used since your last invoice is kept from that payment first: every started hour, at least one full hour once it has run, at the instance's own prices (a VM without a public address is priced without one). The kept part pays your next invoice, and any of it the invoice does not need comes back to your credit then.
+     *
      *     A one-click app instance is the exception for the address Pantech attached for it in a VPC (`app_settings.public_ip`): the call releases that address first and returns its operation, with `resource_id` the instance, and the instance is deleted automatically about a minute later. Everything else Pantech created for the app (its own firewall and any subnet rules added with `POST /public/v1/instances/{instance_id}/app/subnet-rules`) is removed once the instance is gone. Resources of your own are never removed.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). The change happens in the background: poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`; a failed operation carries a stable `failure.code` and a readable `failure.reason`.
@@ -4725,7 +4775,7 @@ export interface paths {
      * Stream an operation
      * @description Server-Sent Events for one operation: an `operation` event (data: the Operation) each time it changes, ending when it succeeds or fails. A `: keepalive` comment is sent while it is idle. Use it instead of polling.
      *
-     *     If the stream stops before the operation finishes, its last event is `error`, with data `{"code", "detail", "request_id"}`: `OPERATION_STREAM_UNAVAILABLE` after 30 seconds of failing to read the operation, `UNAUTHENTICATED` within 30 seconds of the key being revoked or expiring, or `OPERATION_STREAM_TIMEOUT` after 15 minutes open. Reconnect, or poll `GET /public/v1/operations/{operation_id}`.
+     *     If the stream stops before the operation finishes, its last event is `error`, with data `{"code", "detail", "request_id"}`: `OPERATION_STREAM_UNAVAILABLE` after 30 seconds of failing to read the operation, `UNAUTHENTICATED` within 30 seconds of the key being revoked or expiring, `API_KEY_CHANGED` within 30 seconds of the key's scopes, key policy or expiry being changed in the console (reconnect to continue under the new settings), or `OPERATION_STREAM_TIMEOUT` after 15 minutes open. Reconnect, or poll `GET /public/v1/operations/{operation_id}`.
      *
      *     **Scope:** `read`.
      */
@@ -4876,7 +4926,7 @@ export interface paths {
      *     - **Country rules** are part of the WAF add-on.
      *     - **Rate limits, IP lists, trusted proxies and `cidr_presets`** are free.
      *
-     *     Returns `202 Accepted` with an `operation_id`. Settings that change nothing return an empty `operation_id`. Needs the `load_balancers:UpdateSecurity` permission. Available once load balancer security is enabled for your organization.
+     *     Returns `202 Accepted` with an `operation_id`. Settings that change nothing return an empty `operation_id`. Needs the `load_balancers:UpdateSecurity` permission.
      *
      *     **Scope:** `write`.
      */
@@ -5087,7 +5137,7 @@ export interface paths {
     put?: never;
     /**
      * Attach a public IP to an instance
-     * @description Points a static NAT public IP at an instance in the same private network (VPC), keeping the address. Use it to move an address from one instance to another without releasing it: you keep the same IP and pay for it once. If the address is attached elsewhere it moves; the instance must not already have a static NAT address of its own.
+     * @description Points a static NAT public IP at an instance in the same private network (VPC), keeping the address. Use it to move an address from one instance to another without releasing it: you keep the same IP and pay for it once. If the address is attached elsewhere it moves. An instance holds up to 11. To add several at once, see *Add several public IPs to an instance*.
      *
      *     Returns `202 Accepted` with an `operation_id` (also in the `Location` header). Poll `GET /public/v1/operations/{operation_id}`, or stream `/events`, until `status` is `succeeded` or `failed`. While it runs the address shows `in_sync: false`. Send an `Idempotency-Key`; a change that changes nothing returns an empty `operation_id`.
      *
@@ -5672,6 +5722,78 @@ export interface paths {
      * @description Turns a managed add-on on or off: `metrics-server`, `csi-driver` or `ingress-controller`. The platform applies it within moments and keeps it that way (a change made with kubectl is put back); the add-on's `status` shows when it has taken effect. Asking for the state it is already in changes nothing (empty `operation_id`).
      */
     post: operations["toggleKubernetesAddon"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/kubernetes-clusters/{cluster_id}/costs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a cluster's cost breakdown
+     * @description What the cluster's nodes cost over a window of days, and how that cost splits between your workloads, capacity nobody used (`idle_minor`) and what runs the cluster itself (`shared_minor`: system namespaces, capacity the nodes keep back for Kubernetes, and the control node). Per node and day: the node's price for this account times the hours it ran; split into a CPU part and a memory part (a vCPU-hour weighs as much as 7.5 GiB-hours); each workload takes, of each, the larger of what it requested and what it used, over the node's capacity. `allocated_minor + idle_minor + shared_minor = total_minor`, the items add up to `allocated_minor`, and each day adds up too. Amounts are null (`priced` false) when the nodes cannot be priced right now; usage figures are still given. `forecast` is this month so far plus the mean of the last complete days (up to seven) for each day left, or null before a first complete day. Figures come from the cluster's read-only cost add-on every five minutes; `status.state` says whether it is collecting (see `GET …/cost-insights`). Names of namespaces and workloads are yours and are never shared outside Pantech. Never cached.
+     *
+     *     **Scope:** `read`. **Action:** `kubernetes:ReadCosts`.
+     */
+    get: operations["getKubernetesClusterCosts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/kubernetes-clusters/{cluster_id}/cost-recommendations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a cluster's cost recommendations
+     * @description Over the last week: request changes for your workloads' containers, and advice for each node pool. A workload recommendation says to `increase`, `decrease` or `keep` a container's CPU request (in cores) or memory request (in bytes), with a reason in one sentence and, for a decrease, what it would save a month at this cluster's node prices (`monthly_saving_minor`, null when it cannot be priced). Nothing is changed for you: apply a change in your manifests. A node pool's `verdict` is `right_size`, `too_small` (its workloads hold over 85% of its CPU or memory), `too_big` (under 35% of both; `suggested_workers` is the fewest workers that keep both under 70%) or `not_enough_data` (under three days of figures). Never cached.
+     *
+     *     **Scope:** `read`. **Action:** `kubernetes:ReadCosts`.
+     */
+    get: operations["getKubernetesClusterCostRecommendations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/kubernetes-clusters/{cluster_id}/cost-insights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a cluster's cost insights setting
+     * @description Whether the cluster's costs are collected, and how collection is going. Collection is on for every cluster until you turn it off. It runs a read-only add-on in the cluster (a ServiceAccount `pantech-cost-reader` in `kube-system` with a ClusterRole that can read nodes, pods and workloads, and cannot read Secrets, ConfigMaps or ServiceAccounts). `status.state` is `collecting`, `waiting` (nothing measured yet), `off` (you turned it off), `paused` (paused by Pantech), `excluded`, `not_running` (the cluster is not running), `unreachable` (the cluster did not answer) or `usage_unavailable` (requests are read, but usage is not: the cluster's metrics-server add-on is off). Never cached.
+     *
+     *     **Scope:** `read`. **Action:** `kubernetes:ReadCosts`.
+     */
+    get: operations["getKubernetesClusterCostInsights"];
+    /**
+     * Turn a cluster's cost insights on or off
+     * @description `enabled: false` stops collecting the cluster's costs and removes its read-only cost add-on within about five minutes; figures already collected are kept for 90 days. `enabled: true` installs the add-on again and collection resumes. Setting it to what it already is changes nothing.
+     *
+     *     **Scope:** `write`. **Action:** `kubernetes:ManageInsights`.
+     */
+    put: operations["setKubernetesClusterCostInsights"];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6410,6 +6532,147 @@ export interface paths {
     get: operations["listWebhookEventTypes"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/alert-rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List alert rules
+     * @description Your organization's alert rules (Monitoring and alerts, part of Pantech Pro), and where the database alert rules are (they stay on each database).
+     *
+     *     Types and their parameters (defaults in brackets; each is one rule per organization):
+     *     - `vm_burst`: `count` [5] servers created within `window_minutes` [10]. Checked every minute.
+     *     - `delete_burst`: `count` [3] servers, databases or volumes deleted within `window_minutes` [10]. Every minute.
+     *     - `spend_spike`: today's spend at `multiplier_percent` [200] of the 14-day daily average (0 turns the comparison off), or over `daily_budget_minor` / `monthly_budget_minor` [0, none] in the account's currency's minor units. Hourly.
+     *     - `sign_in_new_country`: a member signed in from a country they had not signed in from before. Every minute.
+     *     - `failed_sign_ins`: `count` [5] failed sign-ins of one member within `window_minutes` [15]. Every minute.
+     *     - `api_key_new_location`: an API key used from an IP address it has not used in `lookback_days` [30]. Every minute.
+     *     - `team_change`: a member added or removed, or raised to admin or owner. Every minute.
+     *     - `risky_network`: a security group or subnet firewall rule opens TCP 22 (SSH) or 3389 (RDP) to `0.0.0.0/0` or `::/0`. Every minute.
+     *     - `high_egress`: a server's last hour of outbound traffic at `multiplier_percent` [500] of its 7-day hourly average and at least `floor_mb` [1024] MB. Hourly.
+     *
+     *     Every rule fires at most once per `cooldown_minutes` [60, 5 to 10080]; a threshold rule fires when it is crossed and recovers, silently, when it is not. Alerts only tell: nothing is ever blocked or changed.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listAlertRules"];
+    put?: never;
+    /**
+     * Create an alert rule
+     * @description Adds a rule. One rule per type: a second answers `409 ALERT_RULE_EXISTS`, so a retry of a create that succeeded is answered the same way. Left out: enabled, email and inbox to the owners and admins, a 60-minute cooldown. Only events after the rule is created count.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["createAlertRule"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/alert-rules/{alert_rule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get an alert rule
+     * @description One of your organization's alert rules.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getAlertRule"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an alert rule
+     * @description Deletes the rule; its past alerts stay in the history. Deleting only stops notices, so it needs the `write` scope, not `delete`.
+     *
+     *     **Scope:** `write`.
+     */
+    delete: operations["deleteAlertRule"];
+    options?: never;
+    head?: never;
+    /**
+     * Change an alert rule
+     * @description Fields left out keep their value; `parameters` is merged onto the rule's. Any change starts the rule over: it is no longer firing and only events from now on count.
+     *
+     *     **Scope:** `write`.
+     */
+    patch: operations["updateAlertRule"];
+    trace?: never;
+  };
+  "/public/v1/alert-rules/{alert_rule_id}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send a test alert
+     * @description Sends a test alert through the rule's channels (email, inbox, and `alert.fired` with `test: true` to subscribed webhooks), with example facts and the fixed wording. The rule is not changed. At most one a minute per rule.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["testAlertRule"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/alerts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List alerts
+     * @description The alerts your rules fired and the tests you sent, newest first, each with a plain-English `summary` and `suggested_action` (`summary_source` `ai` when Pantech's model wrote them from the alert's own facts, `template` for the fixed wording) and quick `links` to console pages.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["listAlerts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/public/v1/alerts/{alert_id}/acknowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Acknowledge an alert
+     * @description Marks the alert seen. Acknowledging again keeps the first time and person.
+     *
+     *     **Scope:** `write`.
+     */
+    post: operations["acknowledgeAlert"];
     delete?: never;
     options?: never;
     head?: never;
@@ -11287,6 +11550,205 @@ export interface components {
       /** @description Whether the add-on should be enabled or disabled. */
       enabled: boolean;
     };
+    KubernetesCostStatus: {
+      /**
+       * @description How collection is going; see `GET …/cost-insights`.
+       * @enum {string}
+       */
+      state:
+        | "collecting"
+        | "waiting"
+        | "off"
+        | "paused"
+        | "excluded"
+        | "not_running"
+        | "unreachable"
+        | "usage_unavailable";
+      /** @description Your setting: true until you turn it off. */
+      enabled: boolean;
+      /** @description Usage is measured, not only requests (the metrics-server add-on answers). */
+      usage_available: boolean;
+      /**
+       * Format: date-time
+       * @description When the cluster was last measured; null when never.
+       */
+      last_sample_at: string | null;
+    };
+    KubernetesClusterCosts: {
+      /** @description The cluster's id. */
+      cluster_id: string;
+      /** @description `NGN` or `USD`: what this account pays in. Null when no node could be priced. */
+      currency: string | null;
+      /**
+       * Format: date
+       * @description The first day.
+       */
+      from: string;
+      /**
+       * Format: date
+       * @description The day after the last.
+       */
+      to: string;
+      /**
+       * @description What `items` are.
+       * @enum {string}
+       */
+      group_by: "namespace" | "workload";
+      status: components["schemas"]["KubernetesCostStatus"];
+      /** @description False when the nodes cannot be priced right now: every amount is then null. */
+      priced: boolean;
+      /** @description What the cluster's nodes cost over the window, in minor units, before VAT. */
+      total_minor: number | null;
+      /** @description The part your workloads were allocated: the sum of `items`. */
+      allocated_minor: number | null;
+      /** @description Worker capacity no workload held. */
+      idle_minor: number | null;
+      /** @description What runs the cluster: system namespaces, capacity the nodes keep back for Kubernetes, and the control node. */
+      shared_minor: number | null;
+      /** @description Per namespace or workload, costliest first. System namespaces are in `shared_minor`, not here. */
+      items: components["schemas"]["KubernetesCostItem"][];
+      /** @description Per day measured, oldest first. */
+      daily: components["schemas"]["KubernetesCostDay"][];
+      /** @description This month's projection; null before a first complete day, or when unpriced. */
+      forecast: {
+        /** @description `YYYY-MM`. */
+        month: string;
+        /** @description What the month has cost so far. */
+        month_to_date_minor: number;
+        /** @description The month so far plus the daily mean for each day left. */
+        projected_month_minor: number;
+        /** @description How many complete days the daily mean is of (at most 7). */
+        basis_days: number;
+      } | null;
+      coverage: {
+        /** @description Node-hours measured in the window. */
+        observed_node_hours: number;
+      };
+    };
+    KubernetesCostItem: {
+      /** @description The namespace; null when its name is no longer known. */
+      namespace: string | null;
+      /** @description The workload's name when grouped by workload, else null. Pods nothing owns are counted together per namespace as `(pods)` (kind `Pod`), Jobs no CronJob made as `(jobs)` (kind `Job`), and a namespace's workloads past the 2,000 a cluster keeps apart as `(other)` (kind `Other`). */
+      workload: string | null;
+      /**
+       * @description The workload's kind when grouped by workload, else null.
+       * @enum {string|null}
+       */
+      kind: "Deployment" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob" | "ReplicaSet" | "Pod" | "Other" | null;
+      /** @description Its cost in minor units: `cpu_cost_minor + memory_cost_minor`. */
+      cost_minor: number | null;
+      /** @description Of it, CPU. */
+      cpu_cost_minor: number | null;
+      /** @description Of it, memory. */
+      memory_cost_minor: number | null;
+      /** @description CPU requested, in core-hours. */
+      cpu_request_core_hours: number;
+      /** @description CPU used, in core-hours. */
+      cpu_used_core_hours: number;
+      /** @description Memory requested, in GiB-hours. */
+      memory_request_gib_hours: number;
+      /** @description Memory used (working set), in GiB-hours. */
+      memory_used_gib_hours: number;
+      /** @description The most container restarts seen at once on a day. */
+      restarts: number;
+      /** @description The most containers seen at once on a day whose last stop was for running out of memory. */
+      oom_kills: number;
+    };
+    KubernetesCostDay: {
+      /**
+       * Format: date
+       * @description The day (UTC).
+       */
+      date: string;
+      /** @description The day's cost: `allocated_minor + idle_minor + shared_minor`. */
+      total_minor: number | null;
+      /** @description Allocated to workloads. */
+      allocated_minor: number | null;
+      /** @description Idle worker capacity. */
+      idle_minor: number | null;
+      /** @description Shared. */
+      shared_minor: number | null;
+    };
+    KubernetesClusterCostRecommendations: {
+      /** @description The cluster's id. */
+      cluster_id: string;
+      status: components["schemas"]["KubernetesCostStatus"];
+      /** @description The currency of `monthly_saving_minor`; null when unpriced. */
+      currency: string | null;
+      /** @description Container request recommendations, the largest saving first. */
+      workloads: components["schemas"]["KubernetesWorkloadCostRecommendation"][];
+      /** @description Advice per node pool; the cluster's own workers are the pool with a null `pool_id`. */
+      node_pools: components["schemas"]["KubernetesNodePoolCostAdvice"][];
+    };
+    KubernetesWorkloadCostRecommendation: {
+      /** @description The namespace; null when its name is no longer known. */
+      namespace: string | null;
+      /** @description The workload. */
+      workload: string | null;
+      /** @description The workload's kind. */
+      kind: string | null;
+      /** @description The container. */
+      container: string | null;
+      /**
+       * @description Which request.
+       * @enum {string}
+       */
+      resource: "cpu" | "memory";
+      /**
+       * @description The unit of the requests and the limit.
+       * @enum {string}
+       */
+      unit: "cores" | "bytes";
+      /** @description What it requests now. */
+      current_request: number;
+      /** @description What it could request; null when there is no recommendation. */
+      recommended_request: number | null;
+      /** @description Its limit; 0 when it has none. */
+      limit: number;
+      /** @description The change from the current request, in percent. */
+      change_percent: number | null;
+      /**
+       * @description What to do.
+       * @enum {string}
+       */
+      action: "increase" | "decrease" | "keep";
+      /** @description Why, in one sentence. */
+      reason: string;
+      /** @description What a decrease saves a month across its replicas at this cluster's node prices; null for an increase or when unpriced. */
+      monthly_saving_minor: number | null;
+    };
+    KubernetesNodePoolCostAdvice: {
+      /** @description The node pool's id; null for the cluster's own workers. */
+      pool_id: string | null;
+      /** @description The pool's name; `default` for the cluster's own workers. */
+      name: string;
+      /** @description Its workers now. */
+      workers: number;
+      /**
+       * @description The advice.
+       * @enum {string}
+       */
+      verdict: "right_size" | "too_small" | "too_big" | "not_enough_data";
+      /** @description Why, in one sentence. */
+      reason: string;
+      /** @description The share of its workers' allocatable CPU its workloads held over the last week. */
+      cpu_allocated_percent: number | null;
+      /** @description The same for memory. */
+      memory_allocated_percent: number | null;
+      /** @description The workers to run instead; null when none is suggested. */
+      suggested_workers: number | null;
+    };
+    KubernetesClusterCostInsights: {
+      /** @description The cluster's id. */
+      cluster_id: string;
+      /** @description Whether its costs are collected (your setting). */
+      enabled: boolean;
+      status: components["schemas"]["KubernetesCostStatus"];
+    };
+    SetKubernetesCostInsightsRequest: {
+      /** @description True to collect the cluster's costs, false to stop and remove its cost add-on. */
+      enabled: boolean;
+    };
     ConfigureKubernetesEndpointAccessRequest: {
       /**
        * @description Endpoint access mode. `public` and `dual` open the API server's port 6443 on the subnet's network rules to `api_allowed_cidrs` (any address when empty); `private` removes those rules. The change is in sync (`in_sync` true) once the cluster is routed on its public address, or that address is released.
@@ -11341,7 +11803,7 @@ export interface components {
        */
       purpose?: "static_nat" | "port_forwarding" | "load_balancer";
       /**
-       * @description For `static_nat` only: an instance in `network_id` without a public IP. Leave it out to reserve the address now and attach it later (`POST /public/v1/public-ips/{public_ip_id}/attach`). Leave out for `port_forwarding` and `load_balancer`.
+       * @description For `static_nat` only: an instance in `network_id`. It can hold up to 11 `static_nat` addresses; from the second on, each maps to a further private address (`guest_ip`) that you add inside the instance's operating system. Leave it out to reserve the address now and attach it later (`POST /public/v1/public-ips/{public_ip_id}/attach`). Leave out for `port_forwarding` and `load_balancer`.
        * @example vm_06gk3x9tq7m2v8r4y1c5d0zp8w
        */
       instance_id?: string;
@@ -11659,6 +12121,17 @@ export interface components {
       pool_mode: string;
       /** @description Server connections the pooler keeps per database and login. */
       pool_size: number;
+      /**
+       * @description For a MySQL or MariaDB database reached by its host name from the internet: its own port, from 3307 to 3999, for clients that cannot send the host name over TLS (older drivers built on libmysqlclient before 8.1, or a connection without TLS). null otherwise.
+       * @example 3307
+       */
+      fallback_port?: number | null;
+      /**
+       * @description null normally. `switching_over` while a blue-green switchover of the database is running, `failing_over` while a failover is: from its start until it finishes or is rolled back (at most about ten minutes for a switchover), connections may be refused and writes are not accepted. `observed_state` stays `running` meanwhile.
+       * @example switching_over
+       * @enum {string|null}
+       */
+      availability?: "switching_over" | "failing_over" | null;
       /** @description The pooler's port (`6432` PostgreSQL, `6033` MySQL and MariaDB) while it runs, at the database's own hostname; null while it does not. */
       pooled_port: number | null;
       /** @description Always null: the pooler runs at the database's own hostname, on `pooled_port`. */
@@ -11752,7 +12225,7 @@ export interface components {
        */
       version: string;
       /**
-       * @description The TCP port to connect to: 5432 for PostgreSQL, 3306 for MySQL and MariaDB.
+       * @description The TCP port to connect to: 5432 for PostgreSQL, 3306 for MySQL and MariaDB, 6379 for Valkey (TLS only), or `custom_port` when set. A MySQL or MariaDB database reached by its host name from the internet keeps 3306 when the client connects with TLS (ssl-mode=REQUIRED or stricter) and sends the host name, as current MySQL and MariaDB clients and drivers do; `fallback_port` is for clients that cannot. A Valkey database whose host name reaches it from the internet has a port of its own instead, from 3306 to 3999. Always connect on the port shown here.
        * @example 5432
        */
       port: number;
@@ -11835,7 +12308,7 @@ export interface components {
        */
       protocol: "tcp";
       /**
-       * @description The engine's port: 5432 or 3306.
+       * @description The engine's port: 5432, 3306 or 6379.
        * @example 5432
        */
       port: number;
@@ -11852,7 +12325,7 @@ export interface components {
        */
       protocol: "tcp";
       /**
-       * @description The engine's port: 5432 or 3306.
+       * @description The engine's port: 5432, 3306 or 6379.
        * @example 5432
        */
       port: number;
@@ -11941,7 +12414,7 @@ export interface components {
        * @example true
        */
       restore_available: boolean;
-      /** @description Version lines offered for new databases, long-term-support lines only. Empty when none is offered right now. */
+      /** @description Version lines offered for new databases: long-term-support lines for the SQL engines, the newest stable line for Valkey. Empty when none is offered right now. */
       versions: {
         version: string;
         /** Format: date */
@@ -13258,7 +13731,7 @@ export interface components {
       prices_include_vat: boolean;
       meters: {
         meter: string;
-        /** @description `compute`, `block_storage`, `networking`, `dns`, `object_storage`, `databases`, `functions` or `container_registry`. */
+        /** @description `compute`, `block_storage`, `networking`, `dns`, `object_storage`, `databases`, `functions`, `container_registry` or `pro` (Pantech Pro, a month per organization; listed only while Pro is switched on for customers). */
         product: string;
         name: string;
         /** @description `charge`, or `credit` for a discount (negative amounts). */
@@ -13583,6 +14056,85 @@ export interface components {
       /** @description Pass as `cursor` for the next page; null on the last. */
       next_cursor: string | null;
     };
+    AuditLogEntry: {
+      /** @description Opaque; unique within the log. */
+      id: string;
+      /**
+       * @description action: a change made through the console or the API; sign_in: a member's sign-in attempt; account_security: a member's own security change (password, two-factor, passkeys, recovery codes, email, sessions signed out).
+       * @enum {string}
+       */
+      kind: "action" | "sign_in" | "account_security";
+      /** Format: date-time */
+      occurred_at: string;
+      /**
+       * @example Created SSH key deploy-key
+       * @example Signed in with password from Lagos, Nigeria
+       */
+      summary: string;
+      actor: {
+        /** @enum {string} */
+        kind: "member" | "api_key";
+        user_id: string | null;
+        name: string | null;
+        email: string | null;
+        api_key_id: string | null;
+        api_key_name: string | null;
+      };
+      /** @description A dotted action name (`ssh-keys.create`, `instances.stop`), `sign_in.succeeded` / `sign_in.failed`, or an `account_security.` action: `password_changed`, `password_reset`, `mfa_added`, `mfa_removed`, `passkey_added`, `passkey_removed`, `mfa_reset_by_email`, `recovery_codes_regenerated`, `email_changed`, `sessions_revoked`. */
+      action: string;
+      target: {
+        /** @description The id prefix of what was acted on (`sshk`, `vm`). */
+        type?: string;
+        id?: string | null;
+        name?: string | null;
+      } | null;
+      /** @enum {string} */
+      outcome: "allowed" | "refused";
+      /** @enum {string} */
+      result: "succeeded" | "failed" | "denied" | "success" | "failure";
+      status: number | null;
+      error_code: string | null;
+      ip: string | null;
+      user_agent: string | null;
+      /** @description Approximate, from a local location database; the address is never sent elsewhere. */
+      location: {
+        city?: string | null;
+        country_code?: string | null;
+        country_name?: string | null;
+        network?: string | null;
+      } | null;
+      request_id: string | null;
+      sign_in: {
+        method?: string | null;
+        second_factor?: string | null;
+        failure_reason?: string | null;
+        browser?: string | null;
+        os?: string | null;
+        new_country?: boolean;
+        new_device?: boolean;
+        impossible_travel?: boolean;
+      } | null;
+      /** @description Set on an account_security row: never a code, an address or anything the member typed. */
+      account_security: {
+        /** @enum {string|null} */
+        factor_type?: "totp" | "webauthn" | null;
+        /** @description For a removal: whether two-factor stays on. */
+        mfa_enabled?: boolean | null;
+        /** @description Whether the change signed the member out of every session. */
+        sessions_revoked?: boolean;
+        browser?: string | null;
+        os?: string | null;
+      } | null;
+      /** @description Extra JSON kept by older audit sources (a before and after state), or null. A value that is not an object is under `value`. */
+      detail: {
+        [key: string]: unknown;
+      } | null;
+    };
+    AuditLogList: {
+      data: components["schemas"]["AuditLogEntry"][];
+      /** @description Null on the last page. */
+      next_cursor: string | null;
+    };
     /** @description Every error is an RFC 9457 problem document (`application/problem+json`). */
     Problem: {
       /**
@@ -13600,6 +14152,24 @@ export interface components {
       detail: string;
       /** @description This request's id (also in the `X-Request-Id` response header). Quote it to support. */
       request_id: string;
+      /**
+       * Format: date-time
+       * @description Present on `TOP_UP_LIMIT_REACHED` and `TOP_UP_COOLDOWN`: when a card top-up may be tried again (RFC 3339, UTC).
+       */
+      retry_after?: string;
+      /**
+       * Format: date-time
+       * @description Present on `PRO_RENEWAL_REQUIRED`: when Pantech Pro lapses unless renewed.
+       */
+      grace_until?: string | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED` (null when the caller may not read Pro): how much more credit the month needs, in minor units of `currency`. */
+      amount_needed_minor?: number | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED` (null when the caller may not read Pro): the month's total with VAT, in minor units. */
+      total_minor?: number | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED` (null when the caller may not read Pro): the organization's credit, in minor units. */
+      credit_balance_minor?: number | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED`: `NGN` or `USD` (null when the caller may not read Pro). */
+      currency?: string | null;
       /** @description Present on `VALIDATION_FAILED`: one entry per invalid field. */
       errors?: {
         /** @description The request field, e.g. `plan_slug`. */
@@ -13630,6 +14200,10 @@ export interface components {
       purpose: "static_nat" | "port_forwarding" | "load_balancer";
       /** @description The public IPv4 address; null until allocated. */
       address?: string | null;
+      /** @description Private IPv4 on the VM's NIC that this static_nat address maps to; null when detached or not yet applied. */
+      guest_ip?: string | null;
+      /** @description True when guest_ip is a secondary NIC IP that must also be configured inside the guest OS. */
+      is_secondary_ip?: boolean;
       /** @description static_nat: the instance it maps to; null while it is detached (still yours, and billed once). */
       instance_id?: string | null;
       /** @description The mapped instance's name; null when none. */
@@ -14471,6 +15045,182 @@ export interface components {
     WebhookWithSecret: components["schemas"]["Webhook"] & {
       /** @description The signing secret (`whsec_…`). Shown only in this response; null when a create is replayed. */
       secret: string | null;
+    };
+    /** @description A rule's parameters. Each type takes only its own (see the type catalogue); a parameter another type takes is refused with `UNKNOWN_PARAMETER`. */
+    AlertParameters: {
+      /**
+       * Format: int64
+       * @description vm_burst (2 to 1000), delete_burst (2 to 1000), failed_sign_ins (2 to 1000).
+       */
+      count?: number;
+      /**
+       * Format: int64
+       * @description vm_burst, delete_burst, failed_sign_ins: 1 to 1440.
+       */
+      window_minutes?: number;
+      /**
+       * Format: int64
+       * @description spend_spike: 0 (off) or 110 to 10000; high_egress: 150 to 100000.
+       */
+      multiplier_percent?: number;
+      /**
+       * Format: int64
+       * @description spend_spike: minor units; 0 means none.
+       */
+      daily_budget_minor?: number;
+      /**
+       * Format: int64
+       * @description spend_spike: minor units; 0 means none.
+       */
+      monthly_budget_minor?: number;
+      /**
+       * Format: int64
+       * @description api_key_new_location: 1 to 90.
+       */
+      lookback_days?: number;
+      /**
+       * Format: int64
+       * @description high_egress: 1 to 10000000.
+       */
+      floor_mb?: number;
+    };
+    AlertChannels: {
+      /** @description Email the recipients (members with a verified address only). */
+      email?: boolean;
+      /** @description Empty (the default) means the active owners and admins. Also who gets the inbox notice. */
+      email_recipients?: string[];
+      /** @description An in-app notice for the same people. */
+      inbox?: boolean;
+      /** @description Send `alert.fired` to the organization's webhooks that subscribe to it. */
+      webhook?: boolean;
+    };
+    AlertParamSpec: {
+      name: string;
+      description: string;
+      /** Format: int64 */
+      default: number;
+      /** Format: int64 */
+      min: number;
+      /** Format: int64 */
+      max: number;
+    };
+    AlertTypeSpec: {
+      type: string;
+      title: string;
+      description: string;
+      /** @enum {string} */
+      cadence: "minute" | "hour";
+      /** @enum {string} */
+      severity: "info" | "warning" | "critical";
+      parameters: components["schemas"]["AlertParamSpec"][];
+    };
+    AlertRule: {
+      /** @description alr_… */
+      id: string;
+      /** @enum {string} */
+      type:
+        | "vm_burst"
+        | "delete_burst"
+        | "spend_spike"
+        | "sign_in_new_country"
+        | "failed_sign_ins"
+        | "api_key_new_location"
+        | "team_change"
+        | "risky_network"
+        | "high_egress";
+      title: string;
+      enabled: boolean;
+      /** @description Every parameter of the type, defaults filled in (see AlertParameters). */
+      parameters: {
+        [key: string]: number;
+      };
+      channels: components["schemas"]["AlertChannels"];
+      cooldown_minutes: number;
+      /** @description Whether the condition held at the last check. */
+      firing: boolean;
+      /** Format: date-time */
+      last_fired_at: string | null;
+      /** Format: date-time */
+      last_evaluated_at: string | null;
+      created_by_user_id: string;
+      version: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    /** @description Database alert rules (docs/adr/0231) stay on each database and are listed there; this says where. */
+    DatabaseAlertRulesPointer: {
+      /** @enum {string} */
+      managed_on: "database";
+      path: string;
+      description: string;
+    };
+    CreateAlertRuleRequest: {
+      type: string;
+      /** @default true */
+      enabled?: boolean;
+      parameters?: components["schemas"]["AlertParameters"];
+      channels?: components["schemas"]["AlertChannels"];
+      /** @default 60 */
+      cooldown_minutes?: number;
+    };
+    UpdateAlertRuleRequest: {
+      enabled?: boolean;
+      parameters?: components["schemas"]["AlertParameters"];
+      channels?: components["schemas"]["AlertChannels"];
+      cooldown_minutes?: number;
+    };
+    AlertLink: {
+      /** @description activity, api_key, resource, sign_ins, team or billing. */
+      rel: string;
+      label: string;
+      /** @description A console path, relative to the console's address. */
+      path: string;
+    };
+    AlertFact: {
+      key: string;
+      label: string;
+      value: string;
+    };
+    Alert: {
+      /** @description alt_… */
+      id: string;
+      rule_id: string;
+      type: string;
+      /** @enum {string} */
+      severity: "info" | "warning" | "critical";
+      test: boolean;
+      title: string;
+      /** @description Plain English, at most 600 characters. */
+      summary: string;
+      suggested_action: string;
+      /** @enum {string} */
+      summary_source: "ai" | "template";
+      facts: components["schemas"]["AlertFact"][];
+      links: components["schemas"]["AlertLink"][];
+      channels: components["schemas"]["AlertChannels"];
+      /** Format: date-time */
+      occurred_at: string;
+      /** Format: date-time */
+      delivered_at: string | null;
+      /** @description pending, sent, no_recipients or retrying. */
+      delivery_outcome: string;
+      /** Format: date-time */
+      acknowledged_at: string | null;
+      acknowledged_by_user_id: string | null;
+    };
+    AlertRuleList: {
+      data: components["schemas"]["AlertRule"][];
+      /** @description Always null: the list is one page (at most one rule per type). */
+      next_cursor: string | null;
+      /** @description The catalogue of alert types with their parameters and ranges, as the console shows it. */
+      alert_types: components["schemas"]["AlertTypeSpec"][];
+      database_alert_rules: components["schemas"]["DatabaseAlertRulesPointer"];
+    };
+    AlertList: {
+      data: components["schemas"]["Alert"][];
+      next_cursor: string | null;
     };
     WebhookList: {
       data: components["schemas"]["Webhook"][];
@@ -16263,10 +17013,12 @@ export interface components {
       description: string;
       /** @description What the action is on; empty for an account-wide action such as `billing:BuyCredit`. */
       resource_types: string[];
-      /** @description The action only reads. A `read` key may call it, and the `read` member baseline grants it (except `iam:Read` and the managers-only actions). */
+      /** @description The action only reads. A `read` key may call it, and the `read` member baseline grants it (except `iam:Read`, the managers-only and the named-only actions). */
       read: boolean;
       /** @description Only owners and admins may hold the action (`members:ReadSignIns`). A policy can deny it to an admin but never grant it to a member. */
       managers_only?: boolean;
+      /** @description An allow grants the action only by naming it exactly (`audit_logs:Read`, `audit_logs:ManageStreaming`): no wildcard such as `*` or `*:Read` and not the `read` member baseline, and an API key only when the key's own policy names it. A deny still matches it by wildcard. Explain this in a policy picker. */
+      named_only?: boolean;
       /** @description The action erases data or cannot be undone (every delete, and actions such as `instances:Rebuild`, `certificates:Export` or `tunnels:RevokeCredential`). An AI app's key also needs the `delete` scope for it, and `pol_pantech_deny_delete` denies it. */
       destructive?: boolean;
     };
@@ -16697,6 +17449,20 @@ export interface components {
     };
   };
   responses: {
+    /**
+     * @description `ALERT_TEST_TOO_SOON`: this rule sent a test less than a minute ago. Wait for `Retry-After` seconds (60).
+     *     `RATE_LIMITED`: too many requests for this key. Wait for `Retry-After` seconds.
+     */
+    AlertTestTooSoon: {
+      headers: {
+        /** @description Seconds to wait before testing this rule again. */
+        "Retry-After"?: number;
+        [name: string]: unknown;
+      };
+      content: {
+        "application/problem+json": components["schemas"]["Problem"];
+      };
+    };
     /** @description `UNAUTHENTICATED`: the request has no API key, or the key is mistyped, revoked or expired, or its creator has left the organization. Send `Authorization: Bearer PAN_…` with a valid key; create one in the console under Organization › API keys. */
     Unauthenticated: {
       headers: {
@@ -16720,6 +17486,7 @@ export interface components {
      * @description `INSUFFICIENT_SCOPE`: the API key lacks the scope this endpoint needs (`read` for GET, `write` for changes; an AI app's key also needs `delete` for a destructive call). Use a key with that scope, or reconnect the AI app with "Manage and delete" access.
      *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
      *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server (`Pantech-Client: mcp/…`). An owner can turn it on in the console under Organization › AI apps.
+     *     `ORGANIZATION_SUSPENDED`: Pantech Dynamics has suspended the key's organization. Every request with any of its keys gets this until the suspension is lifted, reads included; only `DELETE /me` keeps working. An owner or admin can see why and appeal from the console. Do not retry.
      */
     Forbidden: {
       headers: {
@@ -16890,6 +17657,7 @@ export interface operations {
        * @description `INSUFFICIENT_SCOPE`: this API key has only the `read` scope. Use a key with `write` access.
        *     `FORBIDDEN`: only an owner or admin may buy credit. Use a key created by an owner or admin.
        *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `PAYMENTS_HELD`: card top-ups for this organization are paused while Pantech reviews recent payment activity. Waiting does not lift it; contact support. Your resources keep running, and saved cards still pay for them.
        */
       403: {
         headers: {
@@ -16935,7 +17703,24 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      429: components["responses"]["RateLimited"];
+      /**
+       * @description `RATE_LIMITED`: this API key, verified user or organization used its request budget for the current window, or this address exceeded an IP/failed-auth limit. Wait `Retry-After` seconds, then retry.
+       *     `TOP_UP_LIMIT_REACHED`: your organization made 3 card top-ups in the last 24 hours, the most allowed. `retry_after` (and `Retry-After`, in seconds) says when the next may be made. Paying for resources with a saved card is not affected.
+       *     `TOP_UP_COOLDOWN`: 3 card payments failed for your organization within an hour, so card top-ups are paused for 24 hours. `retry_after` (and `Retry-After`, in seconds) says when they resume. Check the card with its bank, or contact support.
+       */
+      429: {
+        headers: {
+          "RateLimit-Scope"?: "api_key" | "user" | "organization";
+          "RateLimit-Limit"?: number;
+          "RateLimit-Remaining"?: number;
+          "RateLimit-Reset"?: number;
+          "Retry-After"?: number;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       /**
        * @description `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        *     `BILLING_UNAVAILABLE`: billing is not answering right now. Wait a few seconds, then retry.
@@ -17164,6 +17949,180 @@ export interface operations {
        * @description `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        *     `BILLING_UNAVAILABLE`: billing is not answering right now. Wait a few seconds, then retry.
        */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listAuditLog: {
+    parameters: {
+      query?: {
+        /** @description One member's actions, sign-ins and account security changes. */
+        member_id?: string;
+        /** @description One API key's actions. Sign-ins and account security changes are left out. */
+        api_key_id?: string;
+        /** @description An action name, or a prefix of one: `instances.`, `sign_in.`, `account_security.`. */
+        action?: string;
+        /** @description A resource type such as `ssh_key`, or an id prefix such as `sshk`. Actions only. */
+        resource_type?: string;
+        /** @description One resource's actions. */
+        resource_id?: string;
+        /** @description `allowed`: what the platform let happen (it may still have failed); `refused`: what it refused. */
+        outcome?: "allowed" | "refused";
+        /** @description One kind of row. */
+        kind?: "action" | "sign_in" | "account_security";
+        /** @description Inclusive, RFC 3339. Earlier than 13 months ago is read as 13 months ago. */
+        from?: string;
+        /** @description Exclusive, RFC 3339. */
+        to?: string;
+        /** @description Rows per page. */
+        limit?: number;
+        /** @description The previous page's `next_cursor`, with the same filters. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the audit log. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditLogList"];
+        };
+      };
+      /** @description `INVALID_QUERY` names the bad filter or cursor; `INVALID_FILTER` a bad time. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      403: components["responses"]["Forbidden"];
+      /** @description `FILTER_BY_MEMBER`: more than 1,000 members; filter by `member_id` or `kind=action`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `AUDIT_LOG_UNAVAILABLE`: try again later. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  exportAuditLog: {
+    parameters: {
+      query?: {
+        /** @description One member's actions, sign-ins and account security changes. */
+        member_id?: string;
+        /** @description One API key's actions. Sign-ins and account security changes are left out. */
+        api_key_id?: string;
+        /** @description An action name, or a prefix of one: `instances.`, `sign_in.`, `account_security.`. */
+        action?: string;
+        /** @description A resource type such as `ssh_key`, or an id prefix such as `sshk`. Actions only. */
+        resource_type?: string;
+        /** @description One resource's actions. */
+        resource_id?: string;
+        /** @description `allowed`: what the platform let happen (it may still have failed); `refused`: what it refused. */
+        outcome?: "allowed" | "refused";
+        /** @description One kind of row. */
+        kind?: "action" | "sign_in" | "account_security";
+        /** @description Inclusive, RFC 3339. Earlier than 13 months ago is read as 13 months ago. */
+        from?: string;
+        /** @description Exclusive, RFC 3339. */
+        to?: string;
+        /** @description Rows in this CSV. */
+        limit?: number;
+        /** @description The previous request's `Pantech-Next-Cursor`, with the same filters. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The CSV. */
+      200: {
+        headers: {
+          /** @description The cursor for the next request; empty on the last. */
+          "Pantech-Next-Cursor"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv; charset=utf-8": string;
+        };
+      };
+      /** @description `INVALID_QUERY` or `INVALID_FILTER`. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      403: components["responses"]["Forbidden"];
+      /** @description `FILTER_BY_MEMBER`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `AUDIT_LOG_UNAVAILABLE`. */
       503: {
         headers: {
           [name: string]: unknown;
@@ -18428,7 +19387,33 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
+       *     `DATABASE_RESIZE_IN_PROGRESS`: a plan resize of this database is already running. Wait for its operation to finish, then retry.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       413: components["responses"]["PayloadTooLarge"];
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `plan_slug` `INVALID_DATABASE_RESIZE`: the plan does not exist, is not active, or is the database's current plan. Choose another active plan from `GET /public/v1/plans`.
+       *     `plan_slug` `DATABASE_RESIZE_STORAGE_CAP_EXCEEDED`: the database's current storage is larger than the target plan allows, and storage cannot shrink. Choose a plan that supports the current `data_volume_size_gb`.
+       *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   getDatabaseMetrics: {
@@ -32968,10 +33953,24 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      403: components["responses"]["Forbidden"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `FORBIDDEN`: the member who created the key may not do this in the organization. Use a key created by an owner or admin.
+       *     `ACCESS_DENIED`: this key or member may not create load balancers or, when `security` is sent, may not change load balancer security (`load_balancers:UpdateSecurity`). Ask an owner or admin for that permission, or leave `security` out.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `LOAD_BALANCER_SECURITY_NOT_ENABLED`: `security` turns something on, and load balancer security is not enabled for your organization yet. Leave `security` out, or contact support to have it turned on.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       /**
        * @description `RESOURCE_NOT_FOUND`: the public IP, subnet or an instance does not exist in your organization. Check the ids.
-       *     `NOT_FOUND`: load balancers are not offered on this platform yet.
+       *     `NOT_FOUND`: load balancers are not offered on this platform yet, or `security` turns something on and load balancer security is not offered on this platform yet (leave `security` out).
        */
       404: {
         headers: {
@@ -33024,6 +34023,11 @@ export interface operations {
        *     `certificate_id` `LOAD_BALANCER_TLS_FIELDS_NOT_ALLOWED`: `certificate_id`, `tls_policy` and `redirect_http` apply to `https` listeners only.
        *     `tls_policy` `INVALID_TLS_POLICY`: use `modern` or `tls13`.
        *     `public_port` `LOAD_BALANCER_PORT_RESERVED`: an `appliance` load balancer cannot listen on 8404 or 8405; those ports run the load balancer itself. With `redirect_http`, port 80 is the redirect's and cannot be the listener's.
+       *     `security.*` (such as `security.waf.mode` or `security.rate_limits[0].path_prefix`): `INVALID_WAF_MODE`, `INVALID_PARANOIA_LEVEL`, `INVALID_BODY_INSPECT_LIMIT`, `TOO_MANY_RULE_IDS`, `INVALID_RULE_ID`, `TOO_MANY_EXCLUSIONS`, `INVALID_PATH_PREFIX`, `INVALID_RULE_IDS`, `TOO_MANY_RATE_LIMITS`, `INVALID_RATE_LIMIT`, `INVALID_RATE_LIMIT_WINDOW`, `INVALID_RATE_LIMIT_KEY`, `INVALID_RATE_LIMIT_ACTION`, `INVALID_CIDR`, `TOO_MANY_CIDRS`, `INVALID_COUNTRY`, `TOO_MANY_COUNTRIES`, `GEO_BOTH_LISTS`, `GEO_NEEDS_WAF`, `INVALID_TRUSTED_PROXY_PRESET`, `INVALID_TRUSTED_PROXY_HEADER`, `INVALID_CIDR_PRESET`: the same rules as `PUT /public/v1/load-balancers/{load_balancer_id}/security`. Every field is checked, even when the settings turn nothing on.
+       *     `security` `LOAD_BALANCER_SECURITY_NOT_SUPPORTED`: security works on HTTP requests, so it needs an `https` `appliance` load balancer. Send `protocol` `https` with `kind` `appliance`, or leave `security` out.
+       *     `security.waf.mode` `LOAD_BALANCER_WAF_UNAVAILABLE`: WAF is not offered in this zone yet. Create the load balancer without WAF (`waf.mode` `off`), or in another zone.
+       *     `security.waf.mode` `LOAD_BALANCER_WAF_APPLIANCE_TOO_SMALL`: WAF needs an appliance of at least 2 vCPUs built for WAF, and this zone cannot build one. Create the load balancer without WAF, or in another zone.
+       *     `security.geo` `LOAD_BALANCER_GEO_TOO_LARGE`: the selected countries have more than 150,000 address ranges. Choose fewer countries, or allow the countries you serve instead of blocking the others.
        *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
        */
       422: {
@@ -33039,6 +34043,7 @@ export interface operations {
        * @description `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        *     `PROVISIONING_UNAVAILABLE`: the provisioning service is temporarily unavailable. Wait a few seconds, then retry with the same `Idempotency-Key`.
        *     `CERTIFICATES_UNAVAILABLE`: an `https` listener needs certificates, which are not available on this platform yet. Use `tcp`, or try again later.
+       *     `SECURITY_DATA_UNAVAILABLE`: the Cloudflare ranges or country data that `security` uses are not available right now, and nothing was created. Retry after `Retry-After` seconds with the same `Idempotency-Key`.
        */
       503: {
         headers: {
@@ -33804,6 +34809,7 @@ export interface operations {
        *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
        *     `STATIC_NAT_LIMIT_EXCEEDED`: your organization has reached its limit of static NAT public IPs, counted across all its projects (5 by default). Release one you no longer need, or contact support for a higher limit.
        *     `PUBLIC_IP_LIMIT_EXCEEDED`: your organization has reached its limit of public IPs of any purpose (20 by default). Release one you no longer need, or contact support for a higher limit.
+       *     `INSTANCE_STATIC_NAT_LIMIT_EXCEEDED`: the instance has reached the number of static NAT addresses one instance can hold (11). Detach or release one first.
        */
       403: {
         headers: {
@@ -33827,7 +34833,6 @@ export interface operations {
       };
       /**
        * @description `NETWORK_NOT_READY`: public IPs can only be added to an active VPC network. Wait for the network to be active.
-       *     `INSTANCE_ALREADY_HAS_PUBLIC_IP`: the instance already has a public IP. Release it before adding another.
        *     `ACCOUNT_SUSPENDED`: an invoice is overdue, or the organization was suspended for non-payment. Pay the outstanding invoice in the console, then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
        */
@@ -34109,7 +35114,20 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      403: components["responses"]["Forbidden"];
+      /**
+       * @description `INSUFFICIENT_SCOPE`: this API key has only the `read` scope. Use a key with `write` access.
+       *     `FORBIDDEN`: the member who created this key may not do this in the organization, or has left it. Use a key created by an owner or admin.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server. An owner can turn it on in the console under Organization › AI apps.
+       *     `INSTANCE_STATIC_NAT_LIMIT_EXCEEDED`: the instance has reached the number of static NAT addresses one instance can hold (11). Detach or release one first.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       /**
        * @description `RESOURCE_NOT_FOUND`: no public IP with this id in your organization, or the id is not a public IP id (`pip_…`). Check the id.
        *     `NOT_FOUND`: public IPs are not offered on this platform yet.
@@ -34124,7 +35142,6 @@ export interface operations {
       };
       /**
        * @description `PUBLIC_IP_NOT_STATIC_NAT`: only a static NAT address can be attached or detached; port forwarding and load balancer addresses use their rules.
-       *     `INSTANCE_ALREADY_HAS_PUBLIC_IP`: the instance already has a static NAT address. Detach or release that one first.
        *     `INVALID_RESOURCE_STATE`: the public IP cannot do this in its current state, for example while it is being created or deleted. Wait for its current operation to finish, then retry.
        *     `CONCURRENT_UPDATE`: the resource changed while this request was being processed. Retry the request; if it repeats, read the resource first.
        */
@@ -36418,6 +37435,240 @@ export interface operations {
       413: components["responses"]["PayloadTooLarge"];
       429: components["responses"]["RateLimited"];
       /** @description Service unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getKubernetesClusterCosts: {
+    parameters: {
+      query?: {
+        /** @description The first day, `YYYY-MM-DD` (UTC). Defaults to 30 days before `to`. */
+        from?: string;
+        /** @description The day after the last, `YYYY-MM-DD` (UTC), so it is not included. Defaults to tomorrow, so today counts. At most 92 days after `from`. */
+        to?: string;
+        /** @description `namespace` (the default) or `workload`. */
+        group_by?: "namespace" | "workload";
+      };
+      header?: never;
+      path: {
+        /** @description The cluster's id (`k8s_…`). */
+        cluster_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The cost breakdown. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KubernetesClusterCosts"];
+        };
+      };
+      /**
+       * @description `INVALID_COST_WINDOW`: `from` or `to` is not a day, `from` is not before `to`, or they are more than 92 days apart.
+       *     `INVALID_COST_GROUP_BY`: `group_by` is not `namespace` or `workload`.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `KUBERNETES_CLUSTER_NOT_FOUND`: no cluster with this id in your organization, or it was deleted. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `KUBERNETES_COST_WINDOW_TOO_LARGE`: the cluster's usage over the window is too large to answer at once. Ask for a shorter window. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `KUBERNETES_COSTS_UNAVAILABLE`: the breakdown cannot be read right now. Try again in a minute. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getKubernetesClusterCostRecommendations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The cluster's id (`k8s_…`). */
+        cluster_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The recommendations. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KubernetesClusterCostRecommendations"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `KUBERNETES_CLUSTER_NOT_FOUND`: no cluster with this id in your organization, or it was deleted. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `KUBERNETES_COSTS_UNAVAILABLE`: the recommendations cannot be read right now. Try again in a minute. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getKubernetesClusterCostInsights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The cluster's id (`k8s_…`). */
+        cluster_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The setting and its state. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KubernetesClusterCostInsights"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `KUBERNETES_CLUSTER_NOT_FOUND`: no cluster with this id in your organization, or it was deleted. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `KUBERNETES_COSTS_UNAVAILABLE`: the setting cannot be read right now. Try again in a minute. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  setKubernetesClusterCostInsights: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The cluster's id (`k8s_…`). */
+        cluster_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetKubernetesCostInsightsRequest"];
+      };
+    };
+    responses: {
+      /** @description The setting and its state. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KubernetesClusterCostInsights"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description `KUBERNETES_CLUSTER_NOT_FOUND`: no cluster with this id in your organization, or it was deleted. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      /** @description `VALIDATION_FAILED`: `enabled` is missing. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `KUBERNETES_COSTS_UNAVAILABLE`: the setting cannot be changed right now. Try again in a minute. */
       503: {
         headers: {
           [name: string]: unknown;
@@ -39193,6 +40444,781 @@ export interface operations {
       429: components["responses"]["RateLimited"];
       /**
        * @description `WEBHOOKS_UNAVAILABLE`: webhooks are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listAlertRules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Alert rules. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRuleList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Read`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createAlertRule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateAlertRuleRequest"];
+      };
+    };
+    responses: {
+      /** @description The rule. */
+      201: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRule"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Manage`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_RULE_EXISTS`: your organization already has a rule of this type. Change it instead. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. Send a smaller request. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `type` `REQUIRED` or `UNKNOWN_ALERT_TYPE`; `parameters.<name>` `UNKNOWN_PARAMETER` or `OUT_OF_RANGE`; `parameters` `NOTHING_TO_WATCH`; `channels` `NO_CHANNEL`; `channels.email_recipients` `TOO_MANY_RECIPIENTS`, `INVALID_RECIPIENT` or `NOT_A_MEMBER`; `cooldown_minutes` `OUT_OF_RANGE`.
+       *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getAlertRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The rule's id, e.g. `alr_...`. */
+        alert_rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The rule. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRule"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Read`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_RULE_NOT_FOUND` or `NOT_FOUND`: no alert rule with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteAlertRule: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+      };
+      path: {
+        /** @description The rule's id, e.g. `alr_...`. */
+        alert_rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Manage`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_RULE_NOT_FOUND` or `NOT_FOUND`: no alert rule with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. Send a smaller request. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  updateAlertRule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The rule's id, e.g. `alr_...`. */
+        alert_rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateAlertRuleRequest"];
+      };
+    };
+    responses: {
+      /** @description The changed rule. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRule"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Manage`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_RULE_NOT_FOUND` or `NOT_FOUND`: no alert rule with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `CONFLICT`: the rule was changed at the same time. Read it again and retry. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. Send a smaller request. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `VALIDATION_FAILED`: a field is invalid. Each entry of `errors` names the `field` and its `code`:
+       *     `type` `REQUIRED` or `UNKNOWN_ALERT_TYPE`; `parameters.<name>` `UNKNOWN_PARAMETER` or `OUT_OF_RANGE`; `parameters` `NOTHING_TO_WATCH`; `channels` `NO_CHANNEL`; `channels.email_recipients` `TOO_MANY_RECIPIENTS`, `INVALID_RECIPIENT` or `NOT_A_MEMBER`; `cooldown_minutes` `OUT_OF_RANGE`.
+       *     `UNKNOWN_FIELD`: the body has a field this endpoint does not take (named in `field`). Remove it or fix its spelling.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  testAlertRule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The rule's id, e.g. `alr_...`. */
+        alert_rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Queued; it is sent within seconds. */
+      202: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Alert"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Manage`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_RULE_NOT_FOUND` or `NOT_FOUND`: no alert rule with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. Send a smaller request. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["AlertTestTooSoon"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listAlerts: {
+    parameters: {
+      query?: {
+        limit?: number;
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertList"];
+        };
+      };
+      /**
+       * @description `INVALID_PAGE`: `limit` is not an integer from 1 to 100.
+       *     `INVALID_CURSOR`: the cursor is not from this list. Start again without one.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Read`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
+       *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  acknowledgeAlert: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The alert's id, e.g. `alt_...`. */
+        alert_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The alert. */
+      200: {
+        headers: {
+          /** @description Requests allowed per window for this key. */
+          "RateLimit-Limit"?: number;
+          /** @description Requests left in this window. */
+          "RateLimit-Remaining"?: number;
+          /** @description Seconds until the window resets. */
+          "RateLimit-Reset"?: number;
+          /** @description This request's id. */
+          "X-Request-Id"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Alert"];
+        };
+      };
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `write` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Manage`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_NOT_FOUND` or `NOT_FOUND`: no alert with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `REQUEST_TOO_LARGE`: the body is larger than 64 KiB. Send a smaller request. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /**
+       * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
        *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
        */
       503: {
@@ -49032,7 +51058,7 @@ export interface operations {
       };
       /**
        * @description `TUNNEL_DOMAIN_NOT_VERIFIED`: a record was not found yet; `errors` names `cname` and/or `txt`.
-       *     `TUNNEL_DOMAIN_TAKEN`: the host name is verified on another tunnel, so this domain cannot serve it. Remove this domain, or remove the name from the other tunnel first.
+       *     `TUNNEL_DOMAIN_TAKEN`: the host name was verified on another tunnel first. Remove it there, then check this domain again.
        */
       409: {
         headers: {

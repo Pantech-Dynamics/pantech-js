@@ -3,6 +3,8 @@
 // Pantech.request.
 
 import { APIConnectionError, APITimeoutError, errorFromResponse, PantechError } from "./errors.js";
+import { Alerts } from "./resources/alerts.js";
+import { AuditLog } from "./resources/audit-log.js";
 import { Billing } from "./resources/billing.js";
 import {
   Apps,
@@ -131,12 +133,29 @@ export interface APIRequest {
    */
   noRetry?: boolean;
   /**
+   * Problem `code`s thrown at once instead of retried, whatever the status:
+   * for a `429` that refuses the same call for a while, such as
+   * `ALERT_TEST_TOO_SOON` (one test a minute per alert rule), where waiting
+   * out `Retry-After` would only hold the caller up.
+   */
+  noRetryCodes?: readonly string[];
+  /**
    * Sends no `Idempotency-Key`, for a POST that changes nothing and takes
    * none (`goals.draft`). Retries are still made.
    */
   noIdempotencyKey?: boolean;
-  /** How to read a successful response. Default `json`; `text` for a zone file; `arrayBuffer` for binary downloads. */
-  responseType?: "json" | "arrayBuffer" | "text" | "response";
+  /**
+   * How to read a successful response. Default `json`; `text` for a zone file; `arrayBuffer` for binary downloads;
+   * `textWithHeaders` for a text body whose response headers matter too (a CSV page and its next cursor), read
+   * as a {@link TextWithHeaders}.
+   */
+  responseType?: "json" | "arrayBuffer" | "text" | "textWithHeaders" | "response";
+}
+
+/** A text response with its headers: what `responseType: "textWithHeaders"` resolves to. */
+export interface TextWithHeaders {
+  text: string;
+  headers: Headers;
 }
 
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -145,6 +164,7 @@ const ACCEPT: Record<NonNullable<APIRequest["responseType"]>, string> = {
   json: "application/json",
   arrayBuffer: "application/octet-stream",
   text: "text/dns, text/plain;q=0.9",
+  textWithHeaders: "text/plain",
   response: "application/json",
 };
 
@@ -188,7 +208,7 @@ export class Pantech {
   /** Public IPs, with their port forwarding rules. */
   readonly publicIps: PublicIps;
   readonly loadBalancers: LoadBalancers;
-  /** Managed Kubernetes clusters, with node pools and add-ons. */
+  /** Managed Kubernetes clusters, with node pools, add-ons and cost insights. */
   readonly kubernetes: Kubernetes;
   readonly securityGroups: SecurityGroups;
   readonly volumes: Volumes;
@@ -213,6 +233,10 @@ export class Pantech {
   readonly functions: Functions;
   /** Teams and access policies: who may do what, on which resources. */
   readonly iam: IAM;
+  /** Monitoring and alerts (Pantech Pro): alert rules, and the alerts they fire. */
+  readonly alerts: Alerts;
+  /** The organization's audit log (Pantech Pro): sign-ins and every change, as JSON pages or CSV. */
+  readonly auditLog: AuditLog;
   /** TLS certificates Pantech issues and renews, or ones you import. */
   readonly certificates: Certificates;
   /** S3-compatible object storage: status, usage and access keys. */
@@ -282,6 +306,8 @@ export class Pantech {
     this.registry = new Registry(this);
     this.functions = new Functions(this);
     this.iam = new IAM(this);
+    this.alerts = new Alerts(this);
+    this.auditLog = new AuditLog(this);
     this.certificates = new Certificates(this);
     this.objectStorage = new ObjectStorage(this);
     this.buckets = new Buckets(this);
@@ -382,7 +408,15 @@ export class Pantech {
       // goal drafts) is not slept through: a sooner retry would only be
       // refused again, so the error, with its retryAfter, is thrown at once.
       const tooLong = retryAfter !== undefined && retryAfter > MAX_RETRY_AFTER_MS;
-      if (canRetry && !tooLong && RETRY_STATUSES.has(res.status) && (!req.noRetry || res.status === 429)) {
+      const code = req.noRetryCodes ? problemCode(text) : undefined;
+      const refusedForAWhile = code !== undefined && req.noRetryCodes?.includes(code) === true;
+      if (
+        canRetry &&
+        !tooLong &&
+        !refusedForAWhile &&
+        RETRY_STATUSES.has(res.status) &&
+        (!req.noRetry || res.status === 429)
+      ) {
         await sleep(retryAfter ?? backoff(attempt), signal);
         continue;
       }
@@ -394,6 +428,19 @@ export class Pantech {
       );
     }
   }
+}
+
+/** The `code` of a problem document, if `text` is one. */
+function problemCode(text: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && "code" in parsed && typeof parsed.code === "string") {
+      return parsed.code;
+    }
+  } catch {
+    // Not a problem document: no code.
+  }
+  return undefined;
 }
 
 function hasHeader(headers: Record<string, string>, name: string): boolean {
@@ -417,6 +464,7 @@ async function readBody(res: Response, type: APIRequest["responseType"], limit: 
   if (type === "arrayBuffer") return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const text = new TextDecoder().decode(bytes);
   if (type === "text") return text;
+  if (type === "textWithHeaders") return { text, headers: res.headers } satisfies TextWithHeaders;
   if (res.status === 204 || text === "") return undefined;
   try {
     return JSON.parse(text);
