@@ -159,7 +159,7 @@ export interface paths {
      *
      *     **Access:** the key's member must hold `audit_logs:Read` (owners and admins do; a member needs a policy that names it, as `*:Read` does not), and the key's own policy must name `audit_logs:Read`: a key with no policy, even an owner's, cannot read the audit log, so create a key whose policy allows `audit_logs:Read`. Then the organization must be on Pantech Pro, else `402 PRO_REQUIRED`.
      *
-     *     **Filters** combine with AND: `member_id`, `api_key_id`, `action` (exact or prefix), `resource_type`, `resource_id`, `outcome` (`allowed`, `refused`), `kind` (`action`, `sign_in`), `from`, `to`. History is 13 months. Send `next_cursor` back as `cursor` with the same filters.
+     *     **Filters** combine with AND: `member_id`, `api_key_id`, `action` (exact or prefix), `resource_type`, `resource_id`, `outcome` (`allowed`, `refused`), `kind` (`action`, `sign_in`, `account_security`), `from` (inclusive), `to` (exclusive). History is 13 months, and only the time the organization had Pantech Pro (paid or granted months and the grace days after them) is shown. Send `next_cursor` back as `cursor` with the same filters until it is null.
      *
      *     **Scope:** `read`.
      */
@@ -6586,7 +6586,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get an alert rule
+     * @description One of your organization's alert rules.
+     *
+     *     **Scope:** `read`.
+     */
+    get: operations["getAlertRule"];
     put?: never;
     post?: never;
     /**
@@ -13725,7 +13731,7 @@ export interface components {
       prices_include_vat: boolean;
       meters: {
         meter: string;
-        /** @description `compute`, `block_storage`, `networking`, `dns`, `object_storage`, `databases`, `functions` or `container_registry`. */
+        /** @description `compute`, `block_storage`, `networking`, `dns`, `object_storage`, `databases`, `functions`, `container_registry` or `pro` (Pantech Pro, a month per organization; listed only while Pro is switched on for customers). */
         product: string;
         name: string;
         /** @description `charge`, or `credit` for a discount (negative amounts). */
@@ -14053,8 +14059,11 @@ export interface components {
     AuditLogEntry: {
       /** @description Opaque; unique within the log. */
       id: string;
-      /** @enum {string} */
-      kind: "action" | "sign_in";
+      /**
+       * @description action: a change made through the console or the API; sign_in: a member's sign-in attempt; account_security: a member's own security change (password, two-factor, passkeys, recovery codes, email, sessions signed out).
+       * @enum {string}
+       */
+      kind: "action" | "sign_in" | "account_security";
       /** Format: date-time */
       occurred_at: string;
       /**
@@ -14071,7 +14080,7 @@ export interface components {
         api_key_id: string | null;
         api_key_name: string | null;
       };
-      /** @description A dotted action name (`ssh-keys.create`, `instances.stop`) or `sign_in.succeeded` / `sign_in.failed`. */
+      /** @description A dotted action name (`ssh-keys.create`, `instances.stop`), `sign_in.succeeded` / `sign_in.failed`, or an `account_security.` action: `password_changed`, `password_reset`, `mfa_added`, `mfa_removed`, `passkey_added`, `passkey_removed`, `mfa_reset_by_email`, `recovery_codes_regenerated`, `email_changed`, `sessions_revoked`. */
       action: string;
       target: {
         /** @description The id prefix of what was acted on (`sshk`, `vm`). */
@@ -14105,13 +14114,26 @@ export interface components {
         new_device?: boolean;
         impossible_travel?: boolean;
       } | null;
-      /** @description Extra JSON from older audit sources */
-      detail: Record<string, never> | unknown[] | string | null;
+      /** @description Set on an account_security row: never a code, an address or anything the member typed. */
+      account_security: {
+        /** @enum {string|null} */
+        factor_type?: "totp" | "webauthn" | null;
+        /** @description For a removal: whether two-factor stays on. */
+        mfa_enabled?: boolean | null;
+        /** @description Whether the change signed the member out of every session. */
+        sessions_revoked?: boolean;
+        browser?: string | null;
+        os?: string | null;
+      } | null;
+      /** @description Extra JSON kept by older audit sources (a before and after state), or null. A value that is not an object is under `value`. */
+      detail: {
+        [key: string]: unknown;
+      } | null;
     };
-    AuditLogPage: {
-      items: components["schemas"]["AuditLogEntry"][];
-      /** @description Empty on the last page. */
-      next_cursor: string;
+    AuditLogList: {
+      data: components["schemas"]["AuditLogEntry"][];
+      /** @description Null on the last page. */
+      next_cursor: string | null;
     };
     /** @description Every error is an RFC 9457 problem document (`application/problem+json`). */
     Problem: {
@@ -14135,6 +14157,19 @@ export interface components {
        * @description Present on `TOP_UP_LIMIT_REACHED` and `TOP_UP_COOLDOWN`: when a card top-up may be tried again (RFC 3339, UTC).
        */
       retry_after?: string;
+      /**
+       * Format: date-time
+       * @description Present on `PRO_RENEWAL_REQUIRED`: when Pantech Pro lapses unless renewed.
+       */
+      grace_until?: string | null;
+      /** @description Present on `PRO_RENEWAL_REQUIRED`: how much more credit the month needs, in minor units of `currency`. */
+      amount_needed_minor?: number;
+      /** @description Present on `PRO_RENEWAL_REQUIRED`: the month's total with VAT, in minor units. */
+      total_minor?: number;
+      /** @description Present on `PRO_RENEWAL_REQUIRED`: the organization's credit, in minor units. */
+      credit_balance_minor?: number;
+      /** @description Present on `PRO_RENEWAL_REQUIRED`: `NGN` or `USD`. */
+      currency?: string;
       /** @description Present on `VALIDATION_FAILED`: one entry per invalid field. */
       errors?: {
         /** @description The request field, e.g. `plan_slug`. */
@@ -15177,7 +15212,10 @@ export interface components {
     };
     AlertRuleList: {
       data: components["schemas"]["AlertRule"][];
+      /** @description Always null: the list is one page (at most one rule per type). */
       next_cursor: string | null;
+      /** @description The catalogue of alert types with their parameters and ranges, as the console shows it. */
+      alert_types: components["schemas"]["AlertTypeSpec"][];
       database_alert_rules: components["schemas"]["DatabaseAlertRulesPointer"];
     };
     AlertList: {
@@ -17411,6 +17449,20 @@ export interface components {
     };
   };
   responses: {
+    /**
+     * @description `ALERT_TEST_TOO_SOON`: this rule sent a test less than a minute ago. Wait for `Retry-After` seconds (60).
+     *     `RATE_LIMITED`: too many requests for this key. Wait for `Retry-After` seconds.
+     */
+    AlertTestTooSoon: {
+      headers: {
+        /** @description Seconds to wait before testing this rule again. */
+        "Retry-After"?: number;
+        [name: string]: unknown;
+      };
+      content: {
+        "application/problem+json": components["schemas"]["Problem"];
+      };
+    };
     /** @description `UNAUTHENTICATED`: the request has no API key, or the key is mistyped, revoked or expired, or its creator has left the organization. Send `Authorization: Bearer PAN_…` with a valid key; create one in the console under Organization › API keys. */
     Unauthenticated: {
       headers: {
@@ -17910,16 +17962,27 @@ export interface operations {
   listAuditLog: {
     parameters: {
       query?: {
+        /** @description One member's actions, sign-ins and account security changes. */
         member_id?: string;
+        /** @description One API key's actions. Sign-ins and account security changes are left out. */
         api_key_id?: string;
+        /** @description An action name, or a prefix of one: `instances.`, `sign_in.`, `account_security.`. */
         action?: string;
+        /** @description A resource type such as `ssh_key`, or an id prefix such as `sshk`. Actions only. */
         resource_type?: string;
+        /** @description One resource's actions. */
         resource_id?: string;
+        /** @description `allowed`: what the platform let happen (it may still have failed); `refused`: what it refused. */
         outcome?: "allowed" | "refused";
-        kind?: "action" | "sign_in";
+        /** @description One kind of row. */
+        kind?: "action" | "sign_in" | "account_security";
+        /** @description Inclusive, RFC 3339. Earlier than 13 months ago is read as 13 months ago. */
         from?: string;
+        /** @description Exclusive, RFC 3339. */
         to?: string;
+        /** @description Rows per page. */
         limit?: number;
+        /** @description The previous page's `next_cursor`, with the same filters. */
         cursor?: string;
       };
       header?: never;
@@ -17934,7 +17997,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["AuditLogPage"];
+          "application/json": components["schemas"]["AuditLogList"];
         };
       };
       /** @description `INVALID_QUERY` names the bad filter or cursor; `INVALID_FILTER` a bad time. */
@@ -17947,7 +18010,11 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: the organization is not on Pantech Pro, or Pro is paused by a suspension. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -17981,16 +18048,27 @@ export interface operations {
   exportAuditLog: {
     parameters: {
       query?: {
+        /** @description One member's actions, sign-ins and account security changes. */
         member_id?: string;
+        /** @description One API key's actions. Sign-ins and account security changes are left out. */
         api_key_id?: string;
+        /** @description An action name, or a prefix of one: `instances.`, `sign_in.`, `account_security.`. */
         action?: string;
+        /** @description A resource type such as `ssh_key`, or an id prefix such as `sshk`. Actions only. */
         resource_type?: string;
+        /** @description One resource's actions. */
         resource_id?: string;
+        /** @description `allowed`: what the platform let happen (it may still have failed); `refused`: what it refused. */
         outcome?: "allowed" | "refused";
-        kind?: "action" | "sign_in";
+        /** @description One kind of row. */
+        kind?: "action" | "sign_in" | "account_security";
+        /** @description Inclusive, RFC 3339. Earlier than 13 months ago is read as 13 months ago. */
         from?: string;
+        /** @description Exclusive, RFC 3339. */
         to?: string;
+        /** @description Rows in this CSV. */
         limit?: number;
+        /** @description The previous request's `Pantech-Next-Cursor`, with the same filters. */
         cursor?: string;
       };
       header?: never;
@@ -18020,7 +18098,11 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -37551,7 +37633,11 @@ export interface operations {
           "application/json": components["schemas"]["KubernetesClusterCostInsights"];
         };
       };
-      /** @description Bad request. */
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: the `Idempotency-Key` header is missing. Send a new unique value, such as a UUID, with every write.
+       *     `INVALID_IDEMPOTENCY_KEY`: the `Idempotency-Key` header is longer than 255 characters. Use a shorter value.
+       *     `INVALID_REQUEST_BODY`: the body is not a single valid JSON object. Send one JSON object with the fields documented for this endpoint.
+       */
       400: {
         headers: {
           [name: string]: unknown;
@@ -40397,7 +40483,11 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -40481,7 +40571,10 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -40549,6 +40642,75 @@ export interface operations {
       };
     };
   };
+  getAlertRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The rule's id, e.g. `alr_...`. */
+        alert_rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The rule. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRule"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /**
+       * @description `INSUFFICIENT_SCOPE`: the API key lacks the `read` scope. Use a key with that scope.
+       *     `ACCESS_DENIED`: the member who created the key lacks `alerts:Read`. Use a key created by someone who has it.
+       *     `AI_APPS_DISABLED`: the organization has turned AI app access off, and this request was made with an AI app's key or sent by Pantech's MCP server.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `ALERT_RULE_NOT_FOUND` or `NOT_FOUND`: no alert rule with this id exists in your organization. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      429: components["responses"]["RateLimited"];
+      /** @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   deleteAlertRule: {
     parameters: {
       query?: never;
@@ -40592,7 +40754,10 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -40697,7 +40862,10 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -40819,7 +40987,10 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -40859,18 +41030,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /**
-       * @description `ALERT_TEST_TOO_SOON`: this rule sent a test less than a minute ago. Wait for `Retry-After` seconds.
-       *     `RATE_LIMITED`: too many requests for this key. Wait for `Retry-After` seconds.
-       */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/problem+json": components["schemas"]["Problem"];
-        };
-      };
+      429: components["responses"]["AlertTestTooSoon"];
       /**
        * @description `ALERTS_UNAVAILABLE`: Monitoring and alerts are not available on this deployment yet. Try again later.
        *     `SERVICE_UNAVAILABLE`: request quota storage is unavailable. Wait a few seconds, then retry.
@@ -40927,7 +41087,11 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has never had Pantech Pro, or a suspension pauses it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days. Coverage, streaming and alerts go on, but this page waits for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       *     After Pro lapses (grace ended unpaid, or a cancelled Pro reached its period's end) this read keeps working for the time Pro covered.
+       */
       402: {
         headers: {
           [name: string]: unknown;
@@ -41009,7 +41173,10 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
-      /** @description `PRO_REQUIRED`: Monitoring and alerts are part of Pantech Pro and your organization does not have it. Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead. */
+      /**
+       * @description `PRO_REQUIRED`: the organization has no active Pantech Pro (never had it, it lapsed, or a suspension pauses it). Only answered after the permission check passes, so a caller without the permission always gets `ACCESS_DENIED` instead.
+       *     `PRO_RENEWAL_REQUIRED`: Pantech Pro's renewal is unpaid and in its grace days: changes wait for the renewal. The problem also carries `grace_until`, `amount_needed_minor`, `total_minor`, `credit_balance_minor` and `currency`.
+       */
       402: {
         headers: {
           [name: string]: unknown;

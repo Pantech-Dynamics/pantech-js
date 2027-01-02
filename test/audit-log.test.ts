@@ -1,4 +1,4 @@
-// The audit log: JSON pages with `items` and a string cursor, the CSV export
+// The audit log: JSON pages with the usual `{ data, next_cursor }`, the CSV export
 // with its Pantech-Next-Cursor header, and IAM's named_only actions.
 
 import { describe, expect, it } from "vitest";
@@ -37,6 +37,7 @@ const entry = (id: string, extra: Record<string, unknown> = {}) => ({
   location: { city: "Lagos", country_code: "NG", country_name: "Nigeria", network: null },
   request_id: "req_1",
   sign_in: null,
+  account_security: null,
   detail: null,
   ...extra,
 });
@@ -54,8 +55,8 @@ const csv = (body: string, cursor: string | null, extra: Record<string, string> 
 const HEADER = "occurred_at,kind,summary,actor,action,outcome\n";
 
 describe("auditLog.list", () => {
-  it("sends the filters and reads items and the string cursor", async () => {
-    const { client, calls } = mockClient(() => json(200, { items: [entry("a1")], next_cursor: "c2" }));
+  it("sends the filters and reads a page", async () => {
+    const { client, calls } = mockClient(() => json(200, { data: [entry("a1")], next_cursor: "c2" }));
     const page = await client.auditLog.list({
       member_id: "usr_1",
       api_key_id: "key_1",
@@ -83,22 +84,22 @@ describe("auditLog.list", () => {
       limit: "100",
       cursor: "c1",
     });
-    expect(page.items[0]?.actor.api_key_name).toBe("ci");
-    expect(page.items[0]?.sign_in).toBeNull();
+    expect(page.data[0]?.actor.api_key_name).toBe("ci");
+    expect(page.data[0]?.sign_in).toBeNull();
     expect(page.next_cursor).toBe("c2");
   });
 
   it("sends no query without filters", async () => {
-    const { client, calls } = mockClient(() => json(200, { items: [], next_cursor: "" }));
+    const { client, calls } = mockClient(() => json(200, { data: [], next_cursor: null }));
     const page = await client.auditLog.list();
     expect(calls[0]?.url.search).toBe("");
-    expect(page.next_cursor).toBe("");
+    expect(page.next_cursor).toBeNull();
   });
 
   it("reads a sign-in row with its nulls", async () => {
     const { client } = mockClient(() =>
       json(200, {
-        items: [
+        data: [
           entry("s1", {
             kind: "sign_in",
             action: "sign_in.failed",
@@ -111,20 +112,53 @@ describe("auditLog.list", () => {
             sign_in: { method: "password", new_country: true, impossible_travel: false },
           }),
         ],
-        next_cursor: "",
+        next_cursor: null,
       }),
     );
-    const [row] = (await client.auditLog.list({ kind: "sign_in" })).items;
+    const [row] = (await client.auditLog.list({ kind: "sign_in" })).data;
     expect(row?.target).toBeNull();
     expect(row?.location).toBeNull();
     expect(row?.sign_in?.new_country).toBe(true);
   });
 
-  it("listAll follows the cursor until it is empty, keeping the filters", async () => {
+  it("reads an account security row and an object detail", async () => {
+    const { client, calls } = mockClient(() =>
+      json(200, {
+        data: [
+          entry("m1", {
+            kind: "account_security",
+            action: "account_security.mfa_removed",
+            summary: "Removed an authenticator app",
+            actor: { kind: "member", user_id: "usr_1", name: "Ada", email: null, api_key_id: null, api_key_name: null },
+            target: null,
+            account_security: {
+              factor_type: "totp",
+              mfa_enabled: false,
+              sessions_revoked: true,
+              browser: "Firefox",
+              os: null,
+            },
+            detail: { value: "legacy" },
+          }),
+        ],
+        next_cursor: null,
+      }),
+    );
+    const [row] = (await client.auditLog.list({ kind: "account_security", action: "account_security." })).data;
+    expect(calls[0]?.url.searchParams.get("kind")).toBe("account_security");
+    expect(row?.kind).toBe("account_security");
+    expect(row?.account_security?.factor_type).toBe("totp");
+    expect(row?.account_security?.mfa_enabled).toBe(false);
+    expect(row?.account_security?.sessions_revoked).toBe(true);
+    expect(row?.account_security?.os).toBeNull();
+    expect(row?.detail).toEqual({ value: "legacy" });
+  });
+
+  it("listAll follows the cursor until it is null, keeping the filters", async () => {
     const { client, calls } = mockClient((_, i) =>
       json(
         200,
-        i === 0 ? { items: [entry("a1"), entry("a2")], next_cursor: "c2" } : { items: [entry("a3")], next_cursor: "" },
+        i === 0 ? { data: [entry("a1"), entry("a2")], next_cursor: "c2" } : { data: [entry("a3")], next_cursor: null },
       ),
     );
     const ids: string[] = [];
@@ -138,7 +172,7 @@ describe("auditLog.list", () => {
   });
 
   it("listAll stops at a cursor it has already seen", async () => {
-    const { client, calls } = mockClient(() => json(200, { items: [entry("a1")], next_cursor: "same" }));
+    const { client, calls } = mockClient(() => json(200, { data: [entry("a1")], next_cursor: "same" }));
     const ids: string[] = [];
     for await (const row of client.auditLog.listAll()) ids.push(row.id);
     expect(calls).toHaveLength(2);
@@ -146,7 +180,7 @@ describe("auditLog.list", () => {
   });
 
   it("listAll fetches the next page only when the caller gets that far", async () => {
-    const { client, calls } = mockClient(() => json(200, { items: [entry("a1"), entry("a2")], next_cursor: "c2" }));
+    const { client, calls } = mockClient(() => json(200, { data: [entry("a1"), entry("a2")], next_cursor: "c2" }));
     for await (const row of client.auditLog.listAll()) {
       expect(row.id).toBe("a1");
       break;
@@ -213,6 +247,36 @@ describe("auditLog.export", () => {
 });
 
 describe("audit log errors", () => {
+  it("surfaces PRO_RENEWAL_REQUIRED with the grace end and the amounts", async () => {
+    const { client } = mockClient(() =>
+      problem(402, "PRO_RENEWAL_REQUIRED", "Pantech Pro's renewal is unpaid.", {
+        grace_until: "2027-01-09T00:00:00Z",
+        amount_needed_minor: 1_500_000,
+        total_minor: 1_612_500,
+        credit_balance_minor: 112_500,
+        currency: "NGN",
+      }),
+    );
+    const err = await client.auditLog.list().catch((e) => e);
+    expect(err).toBeInstanceOf(PaymentRequiredError);
+    expect(err.code).toBe("PRO_RENEWAL_REQUIRED");
+    expect(isPantechError(err, "PRO_RENEWAL_REQUIRED")).toBe(true);
+    expect(AUDIT_LOG_ERROR_CODES).toContain("PRO_RENEWAL_REQUIRED");
+    expect({
+      graceUntil: err.graceUntil,
+      amountNeededMinor: err.amountNeededMinor,
+      totalMinor: err.totalMinor,
+      creditBalanceMinor: err.creditBalanceMinor,
+      currency: err.currency,
+    }).toEqual({
+      graceUntil: "2027-01-09T00:00:00Z",
+      amountNeededMinor: 1_500_000,
+      totalMinor: 1_612_500,
+      creditBalanceMinor: 112_500,
+      currency: "NGN",
+    });
+  });
+
   it("surfaces PRO_REQUIRED as a PaymentRequiredError", async () => {
     const { client } = mockClient(() => problem(402, "PRO_REQUIRED", "The audit log is part of Pantech Pro."));
     const err = await client.auditLog.list().catch((e) => e);

@@ -58,6 +58,7 @@ export {
   OrderFailedError,
   PantechError,
   type PantechErrorInit,
+  type PaymentProblemFields,
   PaymentRequiredError,
   PermissionDeniedError,
   PRICING_ERROR_CODES,

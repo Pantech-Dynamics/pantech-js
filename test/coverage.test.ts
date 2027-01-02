@@ -284,6 +284,7 @@ const table: Record<string, Call> = {
   redeliverWebhook: (c) => c.webhooks.deliveries.redeliver(X, Y),
   // Monitoring and alerts
   listAlertRules: (c) => c.alerts.rules.list(),
+  getAlertRule: (c) => c.alerts.rules.get(X),
   createAlertRule: (c) => c.alerts.rules.create(B),
   updateAlertRule: (c) => c.alerts.rules.update(X, B),
   deleteAlertRule: (c) => c.alerts.rules.delete(X),

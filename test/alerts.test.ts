@@ -62,6 +62,16 @@ describe("alerts.rules", () => {
       json(200, {
         data: [rule()],
         next_cursor: null,
+        alert_types: [
+          {
+            type: "vm_burst",
+            title: "Many servers created",
+            description: "Servers created in a short time.",
+            cadence: "minute",
+            severity: "warning",
+            parameters: [{ name: "count", description: "Servers", default: 5, min: 2, max: 1000 }],
+          },
+        ],
         database_alert_rules: {
           managed_on: "database",
           path: "/public/v1/databases/{database_id}/alerts",
@@ -76,6 +86,25 @@ describe("alerts.rules", () => {
     expect(res.data[0]?.last_fired_at).toBeNull();
     expect(res.next_cursor).toBeNull();
     expect(res.database_alert_rules.managed_on).toBe("database");
+    expect(res.alert_types[0]?.parameters[0]).toEqual({
+      name: "count",
+      description: "Servers",
+      default: 5,
+      min: 2,
+      max: 1000,
+    });
+  });
+
+  it("gets one rule", async () => {
+    const { client, calls } = mockClient(() => json(200, rule()));
+    const got = await client.alerts.rules.get("alr_1");
+    expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("GET /public/v1/alert-rules/alr_1");
+    expect(got.channels.email_recipients).toEqual([]);
+
+    const none = mockClient(() => problem(404, "ALERT_RULE_NOT_FOUND", "No alert rule with this id."));
+    const err = await none.client.alerts.rules.get("alr_9").catch((e) => e);
+    expect(err).toBeInstanceOf(NotFoundError);
+    expect(err.code).toBe("ALERT_RULE_NOT_FOUND");
   });
 
   it("creates a rule with an Idempotency-Key", async () => {
@@ -97,15 +126,27 @@ describe("alerts.rules", () => {
     expect(created.type).toBe("spend_spike");
   });
 
-  it("retries a create as usual; a create that had succeeded answers ALERT_RULE_EXISTS", async () => {
+  it("retries a create with the same Idempotency-Key, since the API replays it", async () => {
     const { client, calls } = mockClient((_, i) =>
-      i === 0
-        ? json(503, {}, { "retry-after": "0" })
-        : problem(409, "ALERT_RULE_EXISTS", "Your organization already has a rule of this type."),
+      i === 0 ? json(503, {}, { "retry-after": "0" }) : json(201, rule()),
     );
-    const err = await client.alerts.rules.create({ type: "vm_burst" }).catch((e) => e);
+    await expect(client.alerts.rules.create({ type: "vm_burst" })).resolves.toMatchObject({ id: "alr_1" });
     expect(calls).toHaveLength(2);
     expect(calls[0]?.headers.get("idempotency-key")).toBe(calls[1]?.headers.get("idempotency-key"));
+
+    const net = mockClient((_, i) => {
+      if (i === 0) throw new TypeError("fetch failed");
+      return json(201, rule());
+    });
+    await expect(net.client.alerts.rules.create({ type: "vm_burst" })).resolves.toMatchObject({ id: "alr_1" });
+    expect(net.calls).toHaveLength(2);
+  });
+
+  it("types a second rule of a type as ALERT_RULE_EXISTS", async () => {
+    const { client } = mockClient(() =>
+      problem(409, "ALERT_RULE_EXISTS", "Your organization already has a rule of this type."),
+    );
+    const err = await client.alerts.rules.create({ type: "vm_burst" }).catch((e) => e);
     expect(err).toBeInstanceOf(ConflictError);
     expect(isPantechError(err, "ALERT_RULE_EXISTS")).toBe(true);
   });
@@ -279,7 +320,13 @@ describe("alerts", () => {
     const err = await client.alerts.list().catch((e) => e);
     expect(err).toBeInstanceOf(InternalServerError);
     expect(ALERT_ERROR_CODES).toContain(err.code);
-    for (const code of ["ALERT_RULE_EXISTS", "ALERT_TEST_TOO_SOON", "ALERT_NOT_FOUND", "PRO_REQUIRED"]) {
+    for (const code of [
+      "ALERT_RULE_EXISTS",
+      "ALERT_TEST_TOO_SOON",
+      "ALERT_NOT_FOUND",
+      "PRO_REQUIRED",
+      "PRO_RENEWAL_REQUIRED",
+    ]) {
       expect(ALERT_ERROR_CODES).toContain(code);
     }
   });

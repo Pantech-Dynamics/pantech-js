@@ -102,7 +102,7 @@ server cannot exhaust your memory. A custom `fetch` receives `redirect: "manual"
 | Move from another cloud | `migrate.providers.list()`, `migrate.connections.*` (`enrollAgent`, `revokeAgent`), `migrate.scans.*`, `migrate.migrations.*` (`sendInvites`), `migrate.migrations.proposals.*` (`create`, `wait`, `apply`), `migrate.copyAccess.get/set`, `migrate.bucketImports.*`, `migrate.serverCopies.*`, `migrate.databaseImports.*`, `migrate.kubernetesMoves.*` |
 | DNS | `dns.zones.*` (`exportZoneFile`, `importZoneFile`, `verify`, `wait`), `dns.records.*` (`batch`, `wait`) |
 | Certificates | `certificates.request/import/get/list/update/verify/reimport/export/revoke/delete`, `certificates.wait(id)` |
-| Monitoring and alerts | `alerts.rules.list/create/update/delete/test`, `alerts.list/listAll/acknowledge` |
+| Monitoring and alerts | `alerts.rules.list/get/create/update/delete/test`, `alerts.list/listAll/acknowledge` |
 | Audit log | `auditLog.list/listAll`, `auditLog.export/exportAll` (CSV) |
 | Teams and access policies | `iam.members.list()`, `iam.actions.list()`, `iam.settings.*`, `iam.teams.*`, `iam.teams.members.*`, `iam.policies.*`, `iam.policies.attachments.*`, `iam.effectiveAccess(userId)`, `iam.simulate({...})` |
 | Container registry | `registry.namespace.get/set`, `registry.repositories.*`, `registry.tags.*`, `registry.tokens.*` |
@@ -548,9 +548,11 @@ Alert rules watch your organization and tell you when something looks wrong: `vm
 `team_change`, `risky_network` and `high_egress`, one rule per type. Alerts go by email, to the
 console's inbox and as the `alert.fired` webhook event, and each has a plain-English `summary` and
 `suggested_action`. They only tell: nothing is ever blocked or changed. Monitoring and alerts are
-part of Pantech Pro: without it every call throws a `PaymentRequiredError` with code
-`PRO_REQUIRED` (turn Pro on in the console's [Billing page](https://console.pantechdynamics.com/billing)).
-Reading needs `alerts:Read`, a change `alerts:Manage`.
+part of Pantech Pro: without it the calls throw a `PaymentRequiredError` with code `PRO_REQUIRED`
+(turn Pro on in the console's [Billing page](https://console.pantechdynamics.com/billing)). After
+Pro lapses, reads keep working for the time Pro covered and changes need Pro again. Reading needs
+`alerts:Read`, a change `alerts:Manage`. `alerts.rules.list()` also returns `alert_types`: every
+type with its parameters, defaults and ranges.
 
 ```ts
 const rule = await client.alerts.rules.create({
@@ -569,9 +571,17 @@ for await (const alert of client.alerts.listAll()) {
 
 `alerts.rules.update(id, body)` keeps the fields you leave out and merges `parameters` onto the
 rule's, but replaces `channels` as a whole: a channel left out is turned off and a missing
-`email_recipients` means the owners and admins. To change one channel, send the rule's full
-`channels` with that change. A second rule of a type, or a retried create that had succeeded, is a
-`409 ALERT_RULE_EXISTS`. A second test within a minute throws a `RateLimitError` with code
+`email_recipients` means the owners and admins. To change one channel, read the rule with
+`alerts.rules.get(id)` and send its full `channels` with that change:
+
+```ts
+const current = await client.alerts.rules.get("alr_…");
+await client.alerts.rules.update(current.id, { channels: { ...current.channels, webhook: true } });
+```
+
+A second rule of a type is a `409 ALERT_RULE_EXISTS`; a retried create returns the rule the first
+attempt made. Changing, deleting and testing a rule and acknowledging an alert are sent once, since
+the API does not replay them. A second test within a minute throws a `RateLimitError` with code
 `ALERT_TEST_TOO_SOON` and `retryAfterSeconds` at once; it is not waited out. Database alert rules
 stay on each database (`databases.listAlerts`). The codes are in `ALERT_ERROR_CODES`
 (`AlertErrorCode`), and the field codes of a `422 VALIDATION_FAILED` rule in
@@ -580,11 +590,14 @@ stay on each database (`databases.listAlerts`). The codes are in `ALERT_ERROR_CO
 ## Audit log
 
 `client.auditLog` reads the organization's audit log (Pantech Pro, 13 months of history): members'
-sign-ins with their address and approximate place, and every change made through the console and
-the API, newest first. Filter by `member_id`, `api_key_id`, `action` (exact or a prefix),
-`resource_type`, `resource_id`, `outcome` (`allowed`, `refused`), `kind` (`action`, `sign_in`),
-`from` and `to` (RFC 3339 times). A page is `{ items, next_cursor }`, and `next_cursor` is an empty
-string on the last page; `listAll` follows it for you.
+sign-ins with their address and approximate place, account security changes (passwords,
+two-factor, passkeys, recovery codes, email, sessions signed out; `kind: "account_security"` with
+an `account_security` object), and every change made through the console and the API, newest
+first. Only the time the organization had Pantech Pro (paid or granted months and the grace days
+after them) is shown. Filter by `member_id`, `api_key_id`, `action` (exact or a prefix such as
+`account_security.`), `resource_type`, `resource_id`, `outcome` (`allowed`, `refused`), `kind`
+(`action`, `sign_in`, `account_security`), `from` (inclusive) and `to` (exclusive), as RFC 3339
+times. `list` returns one page (`{ data, next_cursor }`); `listAll` follows the cursor for you.
 
 ```ts
 for await (const row of client.auditLog.listAll({ outcome: "refused", from: "2026-12-01T00:00:00Z" })) {
@@ -599,7 +612,8 @@ for await (const page of client.auditLog.exportAll({ kind: "action" })) appendFi
 The key's member needs `audit_logs:Read` (owners and admins have it; `*:Read` does not grant it),
 and the key's own policy must name `audit_logs:Read` too: a key with no policy, even an owner's,
 is refused with a `403`, so create a key whose policy allows it. Without Pantech Pro the calls
-throw a `PaymentRequiredError` with code `PRO_REQUIRED`. The codes are in `AUDIT_LOG_ERROR_CODES`
+throw a `PaymentRequiredError` with code `PRO_REQUIRED`; after Pro lapses the log stays readable
+for the time Pro covered. The codes are in `AUDIT_LOG_ERROR_CODES`
 (`AuditLogErrorCode`): `INVALID_QUERY`, `INVALID_FILTER`, `FILTER_BY_MEMBER` (over 1,000 members:
 filter by `member_id` or `kind: "action"`) and `AUDIT_LOG_UNAVAILABLE`.
 
@@ -926,7 +940,23 @@ engine-specific database refusals, `PricingErrorCode` / `PRICING_ERROR_CODES` fo
 `AUDIT_LOG_ERROR_CODES` for the audit log and `KubernetesCostErrorCode` /
 `KUBERNETES_COST_ERROR_CODES` for Kubernetes cost insights), and `isPantechError(err, code)`
 completes them. Pantech Pro features (monitoring and alerts, the audit log) throw a
-`PaymentRequiredError` with code `PRO_REQUIRED` when the organization is not on Pantech Pro.
+`PaymentRequiredError` with code `PRO_REQUIRED` when the organization is not on Pantech Pro, and
+with `PRO_RENEWAL_REQUIRED` while Pro's renewal is unpaid and in its grace days (recording and
+alerting go on; the pages wait for the renewal). That error carries `graceUntil` and, when the
+API sends them, `amountNeededMinor`, `totalMinor` (VAT included), `creditBalanceMinor` and
+`currency`:
+
+```ts
+import { PaymentRequiredError } from "@pantechdynamic/sdk";
+
+try {
+  await client.auditLog.list();
+} catch (err) {
+  if (err instanceof PaymentRequiredError && err.code === "PRO_RENEWAL_REQUIRED") {
+    console.log(`Renew Pantech Pro by ${err.graceUntil} in the console's Billing page:`, err.totalMinor, err.currency);
+  } else throw err;
+}
+```
 
 ## Retries and idempotency
 
@@ -944,7 +974,7 @@ console, issuing a volume key credential, rotating an instance's dynamic IP now
 (`instances.dynamicIp.rotate`), creating object storage access keys and tunnel credentials, revealing a one-click app's password,
 emptying a bucket, starting
 and completing multipart uploads, testing, deleting, rotating the secret of and redelivering
-webhooks, testing and deleting alert rules, and `DELETE /me`. A `429 ALERT_TEST_TOO_SOON` (one
+webhooks, changing, deleting and testing alert rules, acknowledging alerts, and `DELETE /me`. A `429 ALERT_TEST_TOO_SOON` (one
 alert rule test a minute) is thrown at once rather than retried after its `Retry-After`.
 
 ## Webhooks
