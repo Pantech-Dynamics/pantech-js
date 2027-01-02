@@ -229,6 +229,50 @@ describe("alerts.rules", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("does not retry a send-once 429 whose body cannot be read, since its code cannot be checked", async () => {
+    // The body is over maxResponseBytes, so ALERT_TEST_TOO_SOON is never seen.
+    const tooLarge = mockClient(
+      (_, i) =>
+        i === 0
+          ? json(
+              429,
+              { code: "ALERT_TEST_TOO_SOON", detail: "This rule sent a test less than a minute ago." },
+              {
+                "retry-after": "0",
+              },
+            )
+          : json(202, alert({ test: true })),
+      { maxResponseBytes: 40 },
+    );
+    const err = await tooLarge.client.alerts.rules.test("alr_1").catch((e) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect(tooLarge.calls).toHaveLength(1);
+
+    // The connection drops while the body is read.
+    const broken = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("terminated"));
+          },
+        }),
+        { status: 429, headers: { "content-type": "application/problem+json", "retry-after": "0" } },
+      );
+    const dropped = mockClient((_, i) => (i === 0 ? broken() : json(202, alert({ test: true }))));
+    await expect(dropped.client.alerts.rules.test("alr_1")).rejects.toBeInstanceOf(RateLimitError);
+    expect(dropped.calls).toHaveLength(1);
+
+    // A send-once call without noRetryCodes (acknowledge) stops too.
+    const ack = mockClient((_, i) => (i === 0 ? broken() : json(200, alert())));
+    await expect(ack.client.alerts.acknowledge("alt_1")).rejects.toBeInstanceOf(RateLimitError);
+    expect(ack.calls).toHaveLength(1);
+
+    // A replayed call (create) is still retried after an unreadable 429.
+    const create = mockClient((_, i) => (i === 0 ? broken() : json(201, rule())));
+    await expect(create.client.alerts.rules.create({ type: "vm_burst" })).resolves.toMatchObject({ id: rule().id });
+    expect(create.calls).toHaveLength(2);
+  });
+
   it("surfaces a rule's invalid fields", async () => {
     const { client } = mockClient(() =>
       problem(422, "VALIDATION_FAILED", "A field is invalid.", {

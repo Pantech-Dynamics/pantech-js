@@ -6568,7 +6568,7 @@ export interface paths {
     put?: never;
     /**
      * Create an alert rule
-     * @description Adds a rule. One rule per type: a second answers `409 ALERT_RULE_EXISTS`, so a retry of a create that succeeded is answered the same way. Left out: enabled, email and inbox to the owners and admins, a 60-minute cooldown. Only events after the rule is created count.
+     * @description Adds a rule. One rule per type: a second create of the same type answers `409 ALERT_RULE_EXISTS`. A retry with the same `Idempotency-Key` is not a second create: it returns the rule the first request made. Left out: enabled, email and inbox to the owners and admins, a 60-minute cooldown. Only events after the rule is created count.
      *
      *     **Scope:** `write`.
      */
@@ -6606,7 +6606,7 @@ export interface paths {
     head?: never;
     /**
      * Change an alert rule
-     * @description Fields left out keep their value; `parameters` is merged onto the rule's. Any change starts the rule over: it is no longer firing and only events from now on count.
+     * @description Fields left out keep their value; `parameters` is merged onto the rule's. `channels` is replaced as a whole: a channel field you leave out is turned off and left-out recipients are cleared, so read the rule and send its complete `channels` with your change. Any change starts the rule over: it is no longer firing and only events from now on count.
      *
      *     **Scope:** `write`.
      */
@@ -17554,6 +17554,8 @@ export interface components {
       | "unknown";
     /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
     IdempotencyKey: string;
+    /** @description Required, but this endpoint does not replay: a repeat with the same key runs again instead of returning the first result. Repeating it changes nothing more, except a rule test, which is limited to one a minute. */
+    IdempotencyKeyNoReplay: string;
     /** @description Optional on DELETE. Deleting is idempotent in its effect, so a DELETE without a key runs as a new request each time, and a repeat answers from the resource's state (already being deleted, or gone). Send a unique value, e.g. a UUID, to have a retry return the original result instead; reusing it for a different request is an error. */
     IdempotencyKeyOptional: string;
   };
@@ -40816,8 +40818,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        /** @description Required, but this endpoint does not replay: a repeat with the same key runs again instead of returning the first result. Repeating it changes nothing more, except a rule test, which is limited to one a minute. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKeyNoReplay"];
       };
       path: {
         /** @description The rule's id, e.g. `alr_...`. */
@@ -40946,8 +40948,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        /** @description Required, but this endpoint does not replay: a repeat with the same key runs again instead of returning the first result. Repeating it changes nothing more, except a rule test, which is limited to one a minute. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKeyNoReplay"];
       };
       path: {
         /** @description The rule's id, e.g. `alr_...`. */
@@ -41132,8 +41134,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description A unique value per change, e.g. a UUID. Retrying with the same key returns the original result instead of repeating the change; reusing it for a different request is an error. Required on every POST, PUT and PATCH; optional on DELETE. */
-        "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        /** @description Required, but this endpoint does not replay: a repeat with the same key runs again instead of returning the first result. Repeating it changes nothing more, except a rule test, which is limited to one a minute. */
+        "Idempotency-Key": components["parameters"]["IdempotencyKeyNoReplay"];
       };
       path: {
         /** @description The alert's id, e.g. `alt_...`. */

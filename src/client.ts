@@ -129,14 +129,16 @@ export interface APIRequest {
   /**
    * Sends a write once. For endpoints the API does not replay by
    * Idempotency-Key, where a retry after a lost answer would act twice. A
-   * `429` is still retried: it is refused before anything runs.
+   * `429` is still retried: it is refused before anything runs, unless its
+   * body cannot be read.
    */
   noRetry?: boolean;
   /**
    * Problem `code`s thrown at once instead of retried, whatever the status:
    * for a `429` that refuses the same call for a while, such as
    * `ALERT_TEST_TOO_SOON` (one test a minute per alert rule), where waiting
-   * out `Retry-After` would only hold the caller up.
+   * out `Retry-After` would only hold the caller up. An error whose body
+   * cannot be read is thrown at once too, since its code cannot be checked.
    */
   noRetryCodes?: readonly string[];
   /**
@@ -396,10 +398,12 @@ export class Pantech {
       }
 
       let text = "";
+      let unreadable = false;
       try {
         text = new TextDecoder().decode(await readCapped(res, Math.min(MAX_ERROR_BODY_BYTES, this.maxResponseBytes)));
       } catch {
         text = "";
+        unreadable = true;
       } finally {
         attemptSignal.done();
       }
@@ -410,10 +414,15 @@ export class Pantech {
       const tooLong = retryAfter !== undefined && retryAfter > MAX_RETRY_AFTER_MS;
       const code = req.noRetryCodes ? problemCode(text) : undefined;
       const refusedForAWhile = code !== undefined && req.noRetryCodes?.includes(code) === true;
+      // A send-once call whose error body could not be read (too large, or
+      // the connection dropped) is not retried: its code, which may be one
+      // of noRetryCodes, cannot be checked.
+      const codeUnknown = unreadable && (req.noRetry === true || req.noRetryCodes !== undefined);
       if (
         canRetry &&
         !tooLong &&
         !refusedForAWhile &&
+        !codeUnknown &&
         RETRY_STATUSES.has(res.status) &&
         (!req.noRetry || res.status === 429)
       ) {
