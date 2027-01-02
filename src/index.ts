@@ -7,12 +7,19 @@ export {
   type HTTPMethod,
   Pantech,
   type RequestOptions,
+  type TextWithHeaders,
 } from "./client.js";
 export {
+  ALERT_ERROR_CODES,
+  ALERT_RULE_FIELD_ERROR_CODES,
+  type AlertErrorCode,
+  type AlertRuleFieldErrorCode,
   APIConnectionError,
   APITimeoutError,
   APP_ERROR_CODES,
   type AppErrorCode,
+  AUDIT_LOG_ERROR_CODES,
+  type AuditLogErrorCode,
   AuthenticationError,
   BadRequestError,
   BILLING_ERROR_CODES,
@@ -39,6 +46,8 @@ export {
   type ImageErrorCode,
   InternalServerError,
   isPantechError,
+  KUBERNETES_COST_ERROR_CODES,
+  type KubernetesCostErrorCode,
   LOAD_BALANCER_ERROR_CODES,
   type LoadBalancerErrorCode,
   MIGRATE_ERROR_CODES,
@@ -68,6 +77,7 @@ export type * from "./models.js";
 export type { OrderRef, OrderWaitOptions } from "./orders.js";
 export { type Page, paginate } from "./pagination.js";
 export type { IfMatchOptions } from "./resource.js";
+export type { AuditLogExport } from "./resources/audit-log.js";
 export type { RecordWriteOptions } from "./resources/dns.js";
 export type { DomainOrderRef, DomainOrderWaitOptions } from "./resources/domains.js";
 export { FUNCTION_ZIP_MAX_BYTES } from "./resources/functions.js";

@@ -4,8 +4,33 @@ A new version heading here (`## X.Y.Z (YYYY-MM-DD)`) pushed to main is
 tagged `vX.Y.Z` and published to npm. Add changes under `## Unreleased`
 until then.
 
-## Unreleased
+## 0.18.0 (2027-01-02)
 
+- Monitoring and alerts (Pantech Pro): `alerts.rules.list`, `create`, `update`, `delete` and `test`;
+  `alerts.list`, `alerts.listAll` and `alerts.acknowledge`. `alerts.rules.update` documents that `channels` is
+  replaced as a whole (send the rule's full `channels` to change one), while `parameters` is merged. Testing and
+  deleting a rule are sent once, since the API does not replay them, and a `429 ALERT_TEST_TOO_SOON` is thrown at
+  once (a `RateLimitError` with `retryAfterSeconds`) instead of being waited out. Types `AlertRule`, `Alert`,
+  `AlertChannels`, `AlertParameters` and the rest come from the spec.
+- Audit log (Pantech Pro): `auditLog.list` (a page is `{ items, next_cursor }`, with an empty `next_cursor` on the
+  last), `auditLog.listAll`, `auditLog.export` (a CSV page as `{ csv, next_cursor }`, the cursor read from the
+  `Pantech-Next-Cursor` header) and `auditLog.exportAll`. The key's own policy must name `audit_logs:Read`.
+- Kubernetes cost insights: `kubernetes.getCosts(id, { from, to, group_by })`, `kubernetes.getCostRecommendations`,
+  `kubernetes.getCostInsights` and `kubernetes.setCostInsights(id, { enabled })`. Amounts are in minor units, plus
+  VAT, and null when `priced` is false.
+- IAM: `iam.actions.list()` entries carry `named_only`: such an action (`audit_logs:Read`,
+  `audit_logs:ManageStreaming`) is granted only by naming it exactly, never by a wildcard. New actions such as
+  `alerts:Read`, `alerts:Manage`, `kubernetes:ReadCosts` and `kubernetes:ManageInsights` can be named in statements.
+- Errors: typed code lists, accepted by `isPantechError`: `ALERT_ERROR_CODES` (with `PRO_REQUIRED`,
+  `ALERTS_UNAVAILABLE`, `ALERT_RULE_EXISTS`, `ALERT_TEST_TOO_SOON`…), `ALERT_RULE_FIELD_ERROR_CODES` (the field codes
+  of a `422` rule), `AUDIT_LOG_ERROR_CODES` and `KUBERNETES_COST_ERROR_CODES`. `PRO_REQUIRED` is a
+  `PaymentRequiredError` (402).
+- `client.request` takes `noRetryCodes` (problem codes thrown at once instead of retried) and
+  `responseType: "textWithHeaders"` (a text body with its response headers, as `TextWithHeaders`), still capped at
+  `maxResponseBytes`.
+- The vendored spec adds the instance public IP list, add and detach operations, which have no method yet
+  (`scripts/not-in-sdk.json`; call `client.request`), and the API's newer wording for suspended organizations and
+  rate limits.
 - Functions: `runtime` accepts `"go1.27"` (Go 1.27); `"go1.25"` is deprecated but still deploys. `FunctionVersion.runtime_notice` carries the API's notice on a version whose runtime is deprecated.
 
 ## 0.17.0 (2026-12-27)

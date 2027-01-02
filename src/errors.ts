@@ -554,6 +554,81 @@ export const PRICING_ERROR_CODES = [
 ] as const;
 export type PricingErrorCode = (typeof PRICING_ERROR_CODES)[number];
 
+/**
+ * The problem `code`s of monitoring and alerts, besides the platform's usual
+ * ones. Every call answers `402 PRO_REQUIRED` (PaymentRequiredError) when the
+ * organization is not on Pantech Pro (turn it on in the console's Billing
+ * page), after the permission check. `ALERT_RULE_EXISTS` (409) is a second
+ * rule of a type, or a retried create that had succeeded; `CONFLICT` (409) a
+ * rule changed at the same time (read it again); `ALERT_TEST_TOO_SOON` (429,
+ * `Retry-After: 60`) a second test of a rule within a minute. A rule's invalid
+ * fields come as `422 VALIDATION_FAILED` with the codes in
+ * {@link ALERT_RULE_FIELD_ERROR_CODES}.
+ */
+export const ALERT_ERROR_CODES = [
+  "PRO_REQUIRED",
+  "ALERTS_UNAVAILABLE",
+  "ALERT_RULE_EXISTS",
+  "ALERT_RULE_NOT_FOUND",
+  "ALERT_NOT_FOUND",
+  "ALERT_TEST_TOO_SOON",
+  "CONFLICT",
+  "VALIDATION_FAILED",
+] as const;
+export type AlertErrorCode = (typeof ALERT_ERROR_CODES)[number];
+
+/**
+ * The `code`s of a `422 VALIDATION_FAILED` alert rule's `errors` entries
+ * (each names its `field`): `type` `REQUIRED` or `UNKNOWN_ALERT_TYPE`;
+ * `parameters.<name>` `UNKNOWN_PARAMETER` or `OUT_OF_RANGE`; `parameters`
+ * `NOTHING_TO_WATCH`; `channels` `NO_CHANNEL`; `channels.email_recipients`
+ * `TOO_MANY_RECIPIENTS`, `INVALID_RECIPIENT` or `NOT_A_MEMBER`;
+ * `cooldown_minutes` `OUT_OF_RANGE`.
+ */
+export const ALERT_RULE_FIELD_ERROR_CODES = [
+  "REQUIRED",
+  "UNKNOWN_ALERT_TYPE",
+  "UNKNOWN_PARAMETER",
+  "OUT_OF_RANGE",
+  "NOTHING_TO_WATCH",
+  "NO_CHANNEL",
+  "TOO_MANY_RECIPIENTS",
+  "INVALID_RECIPIENT",
+  "NOT_A_MEMBER",
+] as const;
+export type AlertRuleFieldErrorCode = (typeof ALERT_RULE_FIELD_ERROR_CODES)[number];
+
+/**
+ * The problem `code`s of the audit log: `PRO_REQUIRED` (402),
+ * `AUDIT_LOG_UNAVAILABLE` (503), `INVALID_QUERY` (400: a bad filter or
+ * cursor), `INVALID_FILTER` (400: a bad time) and `FILTER_BY_MEMBER` (422:
+ * over 1,000 members; filter by `member_id` or `kind: "action"`). A key whose
+ * own policy does not name `audit_logs:Read` is refused with a `403`.
+ */
+export const AUDIT_LOG_ERROR_CODES = [
+  "PRO_REQUIRED",
+  "AUDIT_LOG_UNAVAILABLE",
+  "INVALID_QUERY",
+  "INVALID_FILTER",
+  "FILTER_BY_MEMBER",
+] as const;
+export type AuditLogErrorCode = (typeof AUDIT_LOG_ERROR_CODES)[number];
+
+/**
+ * The problem `code`s of Kubernetes cost insights: `INVALID_COST_WINDOW` and
+ * `INVALID_COST_GROUP_BY` (400), `KUBERNETES_CLUSTER_NOT_FOUND` (404),
+ * `KUBERNETES_COST_WINDOW_TOO_LARGE` (422: ask for a shorter window) and
+ * `KUBERNETES_COSTS_UNAVAILABLE` (503: try again in a minute).
+ */
+export const KUBERNETES_COST_ERROR_CODES = [
+  "INVALID_COST_WINDOW",
+  "INVALID_COST_GROUP_BY",
+  "KUBERNETES_CLUSTER_NOT_FOUND",
+  "KUBERNETES_COST_WINDOW_TOO_LARGE",
+  "KUBERNETES_COSTS_UNAVAILABLE",
+] as const;
+export type KubernetesCostErrorCode = (typeof KUBERNETES_COST_ERROR_CODES)[number];
+
 /** True when `err` is a PantechError, and, if `code` is given, carries that code. */
 export function isPantechError(
   err: unknown,
@@ -572,6 +647,9 @@ export function isPantechError(
     | LoadBalancerErrorCode
     | DatabaseEngineErrorCode
     | PricingErrorCode
+    | AlertErrorCode
+    | AuditLogErrorCode
+    | KubernetesCostErrorCode
     | (string & {}),
 ): err is PantechError {
   return err instanceof PantechError && (code === undefined || err.code === code);

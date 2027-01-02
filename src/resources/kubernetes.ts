@@ -1,6 +1,13 @@
 import type { RequestOptions } from "../client.js";
 import { APIResource } from "../resource.js";
-import type { BodyOf as B, ItemOf as I, ListParams as L, ListAllParams as LA, ResponseOf as R } from "../types.js";
+import type {
+  BodyOf as B,
+  ItemOf as I,
+  ListParams as L,
+  ListAllParams as LA,
+  QueryOf as Q,
+  ResponseOf as R,
+} from "../types.js";
 import { path } from "../util.js";
 
 /** Managed Kubernetes clusters whose nodes are VMs in your account. */
@@ -121,6 +128,54 @@ export class Kubernetes extends APIResource {
     options?: RequestOptions,
   ): Promise<R<"configureKubernetesEndpointAccess">> {
     return this._post(path`/kubernetes-clusters/${clusterId}/endpoint-access`, body, options);
+  }
+
+  /**
+   * What the cluster's nodes cost over a window of days (`from` inclusive,
+   * `to` exclusive, `YYYY-MM-DD` in UTC; the last 30 days by default, at most
+   * 92), split between your workloads (`items`, by `group_by`: `namespace`,
+   * the default, or `workload`), `idle_minor` and `shared_minor`, with a day
+   * by day breakdown and this month's `forecast`. Amounts are in minor units,
+   * before VAT, and null when `priced` is false; `forecast` is null before a
+   * first complete day.
+   */
+  getCosts(
+    clusterId: string,
+    params: Q<"getKubernetesClusterCosts"> = {},
+    options?: RequestOptions,
+  ): Promise<R<"getKubernetesClusterCosts">> {
+    return this._get(path`/kubernetes-clusters/${clusterId}/costs`, params, options);
+  }
+
+  /**
+   * Over the last week: container request changes for your workloads (with
+   * the monthly saving of a decrease, in minor units before VAT, null when it
+   * cannot be priced) and a verdict for each node pool. Nothing is changed for
+   * you.
+   */
+  getCostRecommendations(
+    clusterId: string,
+    options?: RequestOptions,
+  ): Promise<R<"getKubernetesClusterCostRecommendations">> {
+    return this._get(path`/kubernetes-clusters/${clusterId}/cost-recommendations`, undefined, options);
+  }
+
+  /** Whether the cluster's costs are collected, and how collection is going (`status.state`). */
+  getCostInsights(clusterId: string, options?: RequestOptions): Promise<R<"getKubernetesClusterCostInsights">> {
+    return this._get(path`/kubernetes-clusters/${clusterId}/cost-insights`, undefined, options);
+  }
+
+  /**
+   * Turns cost collection on or off. `enabled: false` removes the cluster's
+   * read-only cost add-on within about five minutes and keeps the figures
+   * already collected for 90 days; `enabled: true` installs it again.
+   */
+  setCostInsights(
+    clusterId: string,
+    body: B<"setKubernetesClusterCostInsights">,
+    options?: RequestOptions,
+  ): Promise<R<"setKubernetesClusterCostInsights">> {
+    return this._put(path`/kubernetes-clusters/${clusterId}/cost-insights`, body, options);
   }
 }
 

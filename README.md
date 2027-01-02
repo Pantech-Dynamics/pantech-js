@@ -90,7 +90,7 @@ server cannot exhaust your memory. A custom `fetch` receives `redirect: "manual"
 | Public IPs | `publicIps.*`, `publicIps.portForwardingRules.*` |
 | Load balancers | `loadBalancers.*`, `loadBalancers.setSecurity(id, {...})`, `loadBalancers.listWafEvents(id)` / `listAllWafEvents(id)` |
 | Pantech Tunnel | `tunnels.list/listAll/create/get/update/delete/summary`, `tunnels.domains.*` (`add`, `update`, `verify`, `remove`), `tunnels.credentials.*` (`create`, `revoke`) |
-| Kubernetes | `kubernetes.*`, `kubernetes.nodePools.*`, `kubernetes.addons.toggle(...)` |
+| Kubernetes | `kubernetes.*`, `kubernetes.nodePools.*`, `kubernetes.addons.toggle(...)`, `kubernetes.getCosts(id, { from, to, group_by })`, `kubernetes.getCostRecommendations(id)`, `kubernetes.getCostInsights(id)` / `setCostInsights(id, { enabled })` |
 | Security groups | `securityGroups.*`, `securityGroups.replaceRules(id, {...})` |
 | Volumes and snapshots | `volumes.*`, `volumes.snapshots.*`, `snapshots.*` |
 | Object storage | `objectStorage.getStatus/getUsage/updateSettings`, `objectStorage.keys.*`, `buckets.*` (`listShared`), `buckets.objects.*` (`createUploadForm`, `restoreVersion`), `buckets.multipart.*` (`list`, `signParts`), `buckets.shares.*`, `buckets.notifications.*`, `buckets.domains.*` |
@@ -102,14 +102,16 @@ server cannot exhaust your memory. A custom `fetch` receives `redirect: "manual"
 | Move from another cloud | `migrate.providers.list()`, `migrate.connections.*` (`enrollAgent`, `revokeAgent`), `migrate.scans.*`, `migrate.migrations.*` (`sendInvites`), `migrate.migrations.proposals.*` (`create`, `wait`, `apply`), `migrate.copyAccess.get/set`, `migrate.bucketImports.*`, `migrate.serverCopies.*`, `migrate.databaseImports.*`, `migrate.kubernetesMoves.*` |
 | DNS | `dns.zones.*` (`exportZoneFile`, `importZoneFile`, `verify`, `wait`), `dns.records.*` (`batch`, `wait`) |
 | Certificates | `certificates.request/import/get/list/update/verify/reimport/export/revoke/delete`, `certificates.wait(id)` |
+| Monitoring and alerts | `alerts.rules.list/create/update/delete/test`, `alerts.list/listAll/acknowledge` |
+| Audit log | `auditLog.list/listAll`, `auditLog.export/exportAll` (CSV) |
 | Teams and access policies | `iam.members.list()`, `iam.actions.list()`, `iam.settings.*`, `iam.teams.*`, `iam.teams.members.*`, `iam.policies.*`, `iam.policies.attachments.*`, `iam.effectiveAccess(userId)`, `iam.simulate({...})` |
 | Container registry | `registry.namespace.get/set`, `registry.repositories.*`, `registry.tags.*`, `registry.tokens.*` |
 | Domains | `domains.search({ query })`, `domains.register({...})`, `domains.transfer({...})`, `domains.renew(id)`, `domains.orders.wait(result)` |
 | Operations | `operations.get(id)`, `operations.wait(id)`, `operations.stream(id)` |
 
 Every operation in the public spec has a method, except agent sessions, which answer only AI apps
-connected through Pantech's MCP server, and the functions, email, instance password reset and
-database CA certificate endpoints, which have no method yet (`scripts/not-in-sdk.json`);
+connected through Pantech's MCP server, and the email, instance password reset, instance public IPs
+and database CA certificate endpoints, which have no method yet (`scripts/not-in-sdk.json`);
 `test/coverage.test.ts` fails if one is missing.
 For anything else, `client.request({ method, path, query, body })` sends a raw request with the
 same auth, retries and errors.
@@ -291,6 +293,36 @@ const { columns, rows } = await client.billing.focus.get("2026-11");
 for (const row of rows) console.log(row.ChargeCategory, row.BilledCost, row.BillingCurrency);
 writeFileSync("pantech-focus-2026-11.csv", await client.billing.focus.csv("2026-11"));
 ```
+
+## Kubernetes cost insights
+
+`client.kubernetes.getCosts(id)` says what a cluster's nodes cost over a window of days and how that
+splits between your workloads (`items`, by `namespace` or `workload`), capacity nobody used
+(`idle_minor`) and what runs the cluster itself (`shared_minor`), day by day (`daily`), with this
+month's `forecast`. Amounts are in minor units, plus VAT, and null when `priced` is false (usage
+figures are still given); `forecast` is null before a first complete day. `from` is the first day
+and `to` the day after the last (`YYYY-MM-DD`, UTC; the last 30 days by default, at most 92).
+
+```ts
+const costs = await client.kubernetes.getCosts("k8s_…", { from: "2026-12-01", to: "2027-01-01", group_by: "workload" });
+if (costs.priced) {
+  console.log(costs.total_minor, costs.currency, "excl. VAT; idle:", costs.idle_minor);
+  for (const item of costs.items) console.log(item.namespace, item.workload, item.cost_minor);
+}
+console.log(costs.status.state); // collecting, waiting, off, paused, not_running, unreachable…
+
+const advice = await client.kubernetes.getCostRecommendations("k8s_…");
+for (const pool of advice.node_pools) console.log(pool.name, pool.verdict, pool.suggested_workers);
+```
+
+Figures come from a read-only cost add-on in the cluster, on for every cluster until you turn it
+off: `client.kubernetes.getCostInsights(id)` says how collection is going, and
+`client.kubernetes.setCostInsights(id, { enabled: false })` removes the add-on (figures already
+collected are kept for 90 days). Reading needs `kubernetes:ReadCosts`, the setting
+`kubernetes:ManageInsights`. The codes are in `KUBERNETES_COST_ERROR_CODES`
+(`KubernetesCostErrorCode`): `INVALID_COST_WINDOW`, `INVALID_COST_GROUP_BY`,
+`KUBERNETES_CLUSTER_NOT_FOUND`, `KUBERNETES_COST_WINDOW_TOO_LARGE` (ask for a shorter window) and
+`KUBERNETES_COSTS_UNAVAILABLE`.
 
 ## Object storage
 
@@ -504,9 +536,72 @@ console.log(sim.allowed, sim.decision); // false "explicit_deny"
 ```
 
 `iam.policies.update(id, body, { ifMatch: policy.version })` refuses a lost update.
-`iam.actions.list()` is the action catalogue, `iam.effectiveAccess(userId)` what applies to a
+`iam.actions.list()` is the action catalogue (an action with `named_only`, such as
+`audit_logs:Read`, is granted only by naming it exactly: no wildcard grants it), `iam.effectiveAccess(userId)` what applies to a
 member, `iam.settings` the organization's `member_baseline`, and `iam.MANAGED_POLICY_IDS`
 Pantech's ready-made policies. See `examples/access-policies.ts`.
+
+## Monitoring and alerts
+
+Alert rules watch your organization and tell you when something looks wrong: `vm_burst`,
+`delete_burst`, `spend_spike`, `sign_in_new_country`, `failed_sign_ins`, `api_key_new_location`,
+`team_change`, `risky_network` and `high_egress`, one rule per type. Alerts go by email, to the
+console's inbox and as the `alert.fired` webhook event, and each has a plain-English `summary` and
+`suggested_action`. They only tell: nothing is ever blocked or changed. Monitoring and alerts are
+part of Pantech Pro: without it every call throws a `PaymentRequiredError` with code
+`PRO_REQUIRED` (turn Pro on in the console's [Billing page](https://console.pantechdynamics.com/billing)).
+Reading needs `alerts:Read`, a change `alerts:Manage`.
+
+```ts
+const rule = await client.alerts.rules.create({
+  type: "spend_spike",
+  parameters: { multiplier_percent: 200, daily_budget_minor: 5_000_000 }, // minor units, plus VAT
+  channels: { email: true, inbox: true, webhook: true },
+});
+await client.alerts.rules.test(rule.id); // one test a minute per rule
+
+for await (const alert of client.alerts.listAll()) {
+  if (alert.acknowledged_at) continue;
+  console.log(alert.severity, alert.summary, alert.suggested_action);
+  await client.alerts.acknowledge(alert.id);
+}
+```
+
+`alerts.rules.update(id, body)` keeps the fields you leave out and merges `parameters` onto the
+rule's, but replaces `channels` as a whole: a channel left out is turned off and a missing
+`email_recipients` means the owners and admins. To change one channel, send the rule's full
+`channels` with that change. A second rule of a type, or a retried create that had succeeded, is a
+`409 ALERT_RULE_EXISTS`. A second test within a minute throws a `RateLimitError` with code
+`ALERT_TEST_TOO_SOON` and `retryAfterSeconds` at once; it is not waited out. Database alert rules
+stay on each database (`databases.listAlerts`). The codes are in `ALERT_ERROR_CODES`
+(`AlertErrorCode`), and the field codes of a `422 VALIDATION_FAILED` rule in
+`ALERT_RULE_FIELD_ERROR_CODES`.
+
+## Audit log
+
+`client.auditLog` reads the organization's audit log (Pantech Pro, 13 months of history): members'
+sign-ins with their address and approximate place, and every change made through the console and
+the API, newest first. Filter by `member_id`, `api_key_id`, `action` (exact or a prefix),
+`resource_type`, `resource_id`, `outcome` (`allowed`, `refused`), `kind` (`action`, `sign_in`),
+`from` and `to` (RFC 3339 times). A page is `{ items, next_cursor }`, and `next_cursor` is an empty
+string on the last page; `listAll` follows it for you.
+
+```ts
+for await (const row of client.auditLog.listAll({ outcome: "refused", from: "2026-12-01T00:00:00Z" })) {
+  console.log(row.occurred_at, row.summary, row.actor.name ?? row.actor.api_key_name, row.ip);
+}
+
+// CSV, up to 5,000 rows a request; each page starts with its own header row.
+const { csv, next_cursor } = await client.auditLog.export({ kind: "sign_in" });
+for await (const page of client.auditLog.exportAll({ kind: "action" })) appendFileSync("audit.csv", page.csv);
+```
+
+The key's member needs `audit_logs:Read` (owners and admins have it; `*:Read` does not grant it),
+and the key's own policy must name `audit_logs:Read` too: a key with no policy, even an owner's,
+is refused with a `403`, so create a key whose policy allows it. Without Pantech Pro the calls
+throw a `PaymentRequiredError` with code `PRO_REQUIRED`. The codes are in `AUDIT_LOG_ERROR_CODES`
+(`AuditLogErrorCode`): `INVALID_QUERY`, `INVALID_FILTER`, `FILTER_BY_MEMBER` (over 1,000 members:
+filter by `member_id` or `kind: "action"`) and `AUDIT_LOG_UNAVAILABLE`.
 
 ## Serverless functions
 
@@ -826,8 +921,12 @@ policies, `CertificateErrorCode`, `CERTIFICATE_ERROR_CODES` for certificates, `G
 `user_data`, `AppErrorCode` / `APP_ERROR_CODES` for one-click apps, `TunnelErrorCode` /
 `TUNNEL_ERROR_CODES` for Pantech Tunnel, `LoadBalancerErrorCode` / `LOAD_BALANCER_ERROR_CODES` for
 load balancers and their security, `DatabaseEngineErrorCode` / `DATABASE_ENGINE_ERROR_CODES` for
-engine-specific database refusals and `PricingErrorCode` / `PRICING_ERROR_CODES` for prices), and
-`isPantechError(err, code)` completes them.
+engine-specific database refusals, `PricingErrorCode` / `PRICING_ERROR_CODES` for prices,
+`AlertErrorCode` / `ALERT_ERROR_CODES` for monitoring and alerts, `AuditLogErrorCode` /
+`AUDIT_LOG_ERROR_CODES` for the audit log and `KubernetesCostErrorCode` /
+`KUBERNETES_COST_ERROR_CODES` for Kubernetes cost insights), and `isPantechError(err, code)`
+completes them. Pantech Pro features (monitoring and alerts, the audit log) throw a
+`PaymentRequiredError` with code `PRO_REQUIRED` when the organization is not on Pantech Pro.
 
 ## Retries and idempotency
 
@@ -845,7 +944,8 @@ console, issuing a volume key credential, rotating an instance's dynamic IP now
 (`instances.dynamicIp.rotate`), creating object storage access keys and tunnel credentials, revealing a one-click app's password,
 emptying a bucket, starting
 and completing multipart uploads, testing, deleting, rotating the secret of and redelivering
-webhooks, and `DELETE /me`.
+webhooks, testing and deleting alert rules, and `DELETE /me`. A `429 ALERT_TEST_TOO_SOON` (one
+alert rule test a minute) is thrown at once rather than retried after its `Retry-After`.
 
 ## Webhooks
 
@@ -866,7 +966,8 @@ the timestamp is too old. Event types are `<resource>.<past tense>` (and `<resou
 `image.create_failed`, `image.deleted` and `image.delete_failed`; Pantech Tunnel publishes
 `tunnel.created`, `tunnel.deleted`, `tunnel.taken_down` (`data.reason` says why),
 `tunnel.restored` and `tunnel.domain_verified`. Subscribe to `image.*` or `tunnel.*` for all of
-them. On Node.js 18, start node with `--experimental-global-webcrypto`
+them. Monitoring and alerts send `alert.fired` (with `test: true` for a test) to the webhooks that
+subscribe to it, when a rule's `channels.webhook` is on. On Node.js 18, start node with `--experimental-global-webcrypto`
 (Node.js 20+ needs nothing). See `examples/webhook-receiver.ts`.
 
 ## Examples
