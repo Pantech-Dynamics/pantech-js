@@ -606,7 +606,14 @@ for await (const row of client.auditLog.listAll({ outcome: "refused", from: "202
 
 // CSV, up to 5,000 rows a request; each page starts with its own header row.
 const { csv, next_cursor } = await client.auditLog.export({ kind: "sign_in" });
-for await (const page of client.auditLog.exportAll({ kind: "action" })) appendFileSync("audit.csv", page.csv);
+let first = true;
+for await (const page of client.auditLog.exportAll({ kind: "action" })) {
+  // Keep the first page's header row only; the rest of each page is its records.
+  const headerEnd = page.csv.indexOf("\n");
+  const rows = first ? page.csv : headerEnd < 0 ? "" : page.csv.slice(headerEnd + 1);
+  appendFileSync("audit.csv", rows);
+  first = false;
+}
 ```
 
 The key's member needs `audit_logs:Read` (owners and admins have it; `*:Read` does not grant it),

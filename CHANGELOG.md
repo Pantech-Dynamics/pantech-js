@@ -4,6 +4,18 @@ A new version heading here (`## X.Y.Z (YYYY-MM-DD)`) pushed to main is
 tagged `vX.Y.Z` and published to npm. Add changes under `## Unreleased`
 until then.
 
+## 0.18.1 (2027-01-02)
+
+- A send-once call (`noRetry`, or one with `noRetryCodes` such as `alerts.rules.test`) whose error body cannot be
+  read, because it is over `maxResponseBytes` or the connection drops, is no longer retried: its code, which may
+  be `ALERT_TEST_TOO_SOON`, cannot be checked. Replayed calls and readable `RATE_LIMITED` answers are retried as
+  before.
+- Types follow the published spec: retrying a successful `alerts.rules.create` with the same Idempotency-Key
+  returns the rule (only a second create with another key answers `409 ALERT_RULE_EXISTS`), `alerts.rules.update`
+  says `channels` is replaced as a whole, changing and testing a rule and acknowledging an alert describe their
+  Idempotency-Key as not replayed, and an `ai_app` key without `delete` may delete an alert rule.
+- README: the audit log CSV example keeps only the first page's header row.
+
 ## 0.18.0 (2027-01-02)
 
 - Monitoring and alerts (Pantech Pro): `alerts.rules.list` (with `alert_types`, the catalogue of types and their
